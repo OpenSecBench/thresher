@@ -1,0 +1,214 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/scanner/internal/protocol"
+)
+
+var defaultIgnores = map[string]bool{
+	".git":         true,
+	".scanner":     true,
+	"node_modules": true,
+	"vendor":       true,
+	"__pycache__":  true,
+	".venv":        true,
+}
+
+type Chunker struct {
+	Spec core.ChunkerSpec
+}
+
+func NewChunker(spec core.ChunkerSpec) *Chunker {
+	return &Chunker{Spec: spec}
+}
+
+func (c *Chunker) Chunk(ctx context.Context, target core.Target) ([]core.Chunk, error) {
+	if c.Spec.Command != "" {
+		return c.chunkExec(ctx, target)
+	}
+
+	switch c.Spec.Strategy {
+	case "whole", "":
+		return c.chunkWhole(target)
+	case "by-directory":
+		return c.chunkByDirectory(target)
+	default:
+		return nil, fmt.Errorf("unknown chunking strategy: %s", c.Spec.Strategy)
+	}
+}
+
+func (c *Chunker) chunkWhole(target core.Target) ([]core.Chunk, error) {
+	files, err := collectFiles(target.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	hash, err := hashFiles(target.Path, files)
+	if err != nil {
+		return nil, err
+	}
+
+	return []core.Chunk{{
+		Name:  target.Name,
+		Files: files,
+		Hash:  hash,
+	}}, nil
+}
+
+func (c *Chunker) chunkByDirectory(target core.Target) ([]core.Chunk, error) {
+	entries, err := os.ReadDir(target.Path)
+	if err != nil {
+		return nil, fmt.Errorf("read target dir: %w", err)
+	}
+
+	var rootFiles []string
+	var chunks []core.Chunk
+
+	for _, entry := range entries {
+		if shouldIgnore(entry.Name()) {
+			continue
+		}
+		if !entry.IsDir() {
+			rootFiles = append(rootFiles, entry.Name())
+			continue
+		}
+
+		subdir := filepath.Join(target.Path, entry.Name())
+		files, err := collectFiles(subdir)
+		if err != nil {
+			return nil, err
+		}
+		for i, f := range files {
+			files[i] = filepath.Join(entry.Name(), f)
+		}
+
+		hash, err := hashFilesAbs(target.Path, files)
+		if err != nil {
+			return nil, err
+		}
+
+		chunks = append(chunks, core.Chunk{
+			Name:  entry.Name(),
+			Files: files,
+			Hash:  hash,
+		})
+	}
+
+	if len(rootFiles) > 0 {
+		hash, err := hashFilesAbs(target.Path, rootFiles)
+		if err != nil {
+			return nil, err
+		}
+		chunks = append([]core.Chunk{{
+			Name:  ".",
+			Files: rootFiles,
+			Hash:  hash,
+		}}, chunks...)
+	}
+
+	return chunks, nil
+}
+
+func (c *Chunker) chunkExec(ctx context.Context, target core.Target) ([]core.Chunk, error) {
+	input := protocol.ChunkerInput{
+		Version: "1",
+		Target:  target,
+		Config:  c.Spec.Config,
+	}
+
+	inputJSON, err := json.Marshal(input)
+	if err != nil {
+		return nil, fmt.Errorf("marshal chunker input: %w", err)
+	}
+
+	cmd := exec.CommandContext(ctx, c.Spec.Command)
+	cmd.Stdin = bytes.NewReader(inputJSON)
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("chunker command failed: %w\nstderr: %s", err, stderr.String())
+	}
+
+	var chunks []core.Chunk
+	parseErr := protocol.ParseNDJSON(&stdout, func(msg protocol.OutputMessage) error {
+		if msg.Type == protocol.MsgChunk && msg.Chunk != nil {
+			ch := *msg.Chunk
+			if ch.Hash == "" {
+				hash, err := hashFilesAbs(target.Path, ch.Files)
+				if err != nil {
+					return err
+				}
+				ch.Hash = hash
+			}
+			chunks = append(chunks, ch)
+		}
+		return nil
+	})
+	if parseErr != nil {
+		return nil, fmt.Errorf("parse chunker output: %w", parseErr)
+	}
+
+	return chunks, nil
+}
+
+func collectFiles(root string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && shouldIgnore(d.Name()) && path != root {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() {
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			files = append(files, rel)
+		}
+		return nil
+	})
+	return files, err
+}
+
+func shouldIgnore(name string) bool {
+	return defaultIgnores[name] || strings.HasPrefix(name, ".")
+}
+
+func hashFiles(root string, relPaths []string) (string, error) {
+	return hashFilesAbs(root, relPaths)
+}
+
+func hashFilesAbs(root string, relPaths []string) (string, error) {
+	sorted := make([]string, len(relPaths))
+	copy(sorted, relPaths)
+	sort.Strings(sorted)
+
+	h := sha256.New()
+	for _, rel := range sorted {
+		abs := filepath.Join(root, rel)
+		data, err := os.ReadFile(abs)
+		if err != nil {
+			return "", fmt.Errorf("hash file %s: %w", rel, err)
+		}
+		fh := sha256.Sum256(data)
+		fmt.Fprintf(h, "%s:%x\n", rel, fh)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}

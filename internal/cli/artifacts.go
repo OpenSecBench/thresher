@@ -1,25 +1,58 @@
 package cli
 
 import (
-	"fmt"
+	"context"
+	"os"
 
+	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/scanner/internal/format"
 	"github.com/spf13/cobra"
 )
 
 func newArtifactsCmd() *cobra.Command {
+	var (
+		moduleName string
+		kind       string
+		formatStr  string
+	)
+
 	cmd := &cobra.Command{
 		Use:   "artifacts",
 		Short: "List artifacts",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// TODO: implement artifacts listing
-			fmt.Println("artifacts not yet implemented")
+			cfg, err := loadConfig()
+			if err != nil {
+				return err
+			}
+
+			eng := newEngine(cfg)
+			ctx := context.Background()
+
+			q := core.ArtifactQuery{
+				Target: cfg.Target.Name,
+				Source: moduleName,
+				Kind:   kind,
+			}
+			artifacts, err := eng.Store.ListArtifacts(ctx, q)
+			if err != nil {
+				return err
+			}
+
+			switch formatStr {
+			case "json":
+				f := &format.JSONFormatter{W: os.Stdout}
+				return f.FormatArtifactList(artifacts)
+			default:
+				f := &format.TextFormatter{W: os.Stdout}
+				f.FormatArtifactList(artifacts)
+			}
 			return nil
 		},
 	}
 
-	cmd.Flags().String("module", "", "filter by source module")
-	cmd.Flags().String("kind", "", "filter by artifact kind")
-	cmd.Flags().StringP("format", "f", "text", "output format (text, json)")
+	cmd.Flags().StringVar(&moduleName, "module", "", "filter by source module")
+	cmd.Flags().StringVar(&kind, "kind", "", "filter by artifact kind")
+	cmd.Flags().StringVarP(&formatStr, "format", "f", "text", "output format (text, json)")
 
 	return cmd
 }

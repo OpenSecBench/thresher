@@ -1,0 +1,173 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/scanner/internal/protocol"
+)
+
+type Runner struct {
+	Store core.Store
+}
+
+func NewRunner(store core.Store) *Runner {
+	return &Runner{Store: store}
+}
+
+func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Target, chunk *core.Chunk) (*core.ModuleResult, error) {
+	input := protocol.ModuleInput{
+		Version:      "1",
+		Target:       target,
+		Chunk:        chunk,
+		Config:       spec.Config,
+		ArtifactsDir: "",
+		Cache:        &protocol.CacheInfo{AllChanged: true},
+	}
+
+	inputJSON, err := json.Marshal(input)
+	if err != nil {
+		return nil, fmt.Errorf("marshal module input: %w", err)
+	}
+
+	timeoutCtx, cancel := context.WithTimeout(ctx, spec.Timeout)
+	defer cancel()
+
+	argv := append([]string{}, spec.Args...)
+	cmd := exec.CommandContext(timeoutCtx, spec.Command, argv...)
+	cmd.Stdin = bytes.NewReader(inputJSON)
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	for k, v := range spec.Env {
+		cmd.Env = append(cmd.Environ(), k+"="+v)
+	}
+
+	start := time.Now()
+	runErr := cmd.Run()
+	duration := time.Since(start)
+
+	result := &core.ModuleResult{
+		ModuleName: spec.Name,
+		Duration:   duration,
+		Log:        stderr.String(),
+	}
+
+	exitCode := 0
+	if runErr != nil {
+		if exitErr, ok := runErr.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		} else {
+			result.Status = core.StatusError
+			result.Error = runErr.Error()
+			return result, nil
+		}
+	}
+
+	switch exitCode {
+	case 0:
+		result.Status = core.StatusSuccess
+	case 1:
+		result.Status = core.StatusFailure
+	default:
+		result.Status = core.StatusError
+		result.Error = fmt.Sprintf("module exited with code %d", exitCode)
+		return result, nil
+	}
+
+	now := time.Now()
+	parseErr := protocol.ParseNDJSON(&stdout, func(msg protocol.OutputMessage) error {
+		switch msg.Type {
+		case protocol.MsgFinding:
+			if msg.Finding != nil {
+				f := *msg.Finding
+				f.Source = spec.Name
+				f.Status = core.FindingOpen
+				f.FirstSeen = now
+				f.LastSeen = now
+				f.ID = findingID(f, target.Name)
+				if f.Metadata == nil {
+					f.Metadata = map[string]any{}
+				}
+				f.Metadata["target"] = target.Name
+				result.Findings = append(result.Findings, f)
+			}
+		case protocol.MsgArtifact:
+			if msg.Artifact != nil {
+				art, err := r.storeArtifact(ctx, spec, target, chunk, msg.Artifact, now)
+				if err != nil {
+					return fmt.Errorf("store artifact: %w", err)
+				}
+				result.Artifacts = append(result.Artifacts, art)
+			}
+		}
+		return nil
+	})
+	if parseErr != nil {
+		result.Status = core.StatusError
+		result.Error = fmt.Sprintf("parse output: %v", parseErr)
+	}
+
+	return result, nil
+}
+
+func (r *Runner) storeArtifact(ctx context.Context, spec core.ModuleSpec, target core.Target, chunk *core.Chunk, out *protocol.ArtifactOutput, now time.Time) (core.Artifact, error) {
+	meta := core.Artifact{
+		Kind:      out.Kind,
+		Source:    spec.Name,
+		Target:    target.Name,
+		Ref:       target.Ref,
+		CreatedAt: now,
+		Tags:      out.Tags,
+		Provenance: core.Provenance{
+			Command:   spec.Command,
+			Args:      spec.Args,
+			Timestamp: now,
+		},
+		Sensitivity: spec.Sensitivity,
+	}
+	if chunk != nil {
+		meta.Chunk = chunk.Name
+	}
+
+	var content io.Reader
+	if out.Inline {
+		content = strings.NewReader(out.Content)
+	} else {
+		f, err := os.Open(out.Path)
+		if err != nil {
+			return core.Artifact{}, fmt.Errorf("open artifact file %s: %w", out.Path, err)
+		}
+		defer f.Close()
+		content = f
+	}
+
+	if r.Store == nil {
+		return meta, nil
+	}
+
+	return r.Store.WriteArtifact(ctx, meta, content)
+}
+
+func findingID(f core.Finding, targetName string) string {
+	file := ""
+	startLine := 0
+	if f.Location != nil {
+		file = f.Location.File
+		startLine = f.Location.StartLine
+	}
+	raw := fmt.Sprintf("%s:%s:%d:%s", f.RuleID, file, startLine, targetName)
+	h := sha256.Sum256([]byte(raw))
+	return fmt.Sprintf("%x", h[:16])
+}

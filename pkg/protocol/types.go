@@ -1,0 +1,82 @@
+// Package protocol provides types for writing scanner modules in Go.
+// Module authors import this package to work with the module protocol.
+package protocol
+
+type ModuleInput struct {
+	Version           string         `json:"version"`
+	Target            Target         `json:"target"`
+	Chunk             *Chunk         `json:"chunk,omitempty"`
+	Config            map[string]any `json:"config,omitempty"`
+	ArtifactsDir      string         `json:"artifacts_dir"`
+	PreviousArtifacts []Artifact     `json:"previous_artifacts,omitempty"`
+	InputArtifacts    []Artifact     `json:"input_artifacts,omitempty"`
+	Cache             *CacheInfo     `json:"cache,omitempty"`
+}
+
+type Target struct {
+	Kind     string            `json:"kind"`
+	Name     string            `json:"name"`
+	Path     string            `json:"path"`
+	Remote   string            `json:"remote,omitempty"`
+	Ref      string            `json:"ref,omitempty"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+type Chunk struct {
+	Name     string            `json:"name"`
+	Files    []string          `json:"files"`
+	Hash     string            `json:"hash"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+type Artifact struct {
+	ID        string            `json:"id"`
+	Kind      string            `json:"kind"`
+	Source    string            `json:"source"`
+	Path      string            `json:"path"`
+	CreatedAt string            `json:"created_at"`
+	Tags      map[string]string `json:"tags,omitempty"`
+}
+
+type CacheInfo struct {
+	ChangedFiles []string `json:"changed_files,omitempty"`
+	AllChanged   bool     `json:"all_changed"`
+}
+
+type OutputMessage struct {
+	Type    string `json:"type"`
+	Message string `json:"message,omitempty"`
+
+	Current int `json:"current,omitempty"`
+	Total   int `json:"total,omitempty"`
+
+	Finding  *FindingOutput  `json:"finding,omitempty"`
+	Artifact *ArtifactOutput `json:"artifact,omitempty"`
+
+	TotalFindings int            `json:"total_findings,omitempty"`
+	BySeverity    map[string]int `json:"by_severity,omitempty"`
+}
+
+type FindingOutput struct {
+	RuleID      string         `json:"rule_id"`
+	Severity    string         `json:"severity"`
+	Title       string         `json:"title"`
+	Description string         `json:"description,omitempty"`
+	Location    *Location      `json:"location,omitempty"`
+	Metadata    map[string]any `json:"metadata,omitempty"`
+}
+
+type Location struct {
+	File      string `json:"file"`
+	StartLine int    `json:"start_line,omitempty"`
+	EndLine   int    `json:"end_line,omitempty"`
+	Snippet   string `json:"snippet,omitempty"`
+}
+
+type ArtifactOutput struct {
+	Kind    string            `json:"kind"`
+	Tags    map[string]string `json:"tags,omitempty"`
+	Inline  bool              `json:"inline"`
+	Content string            `json:"content,omitempty"`
+	Path    string            `json:"path,omitempty"`
+}

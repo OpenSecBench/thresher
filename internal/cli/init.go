@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/opensecbench/scanner/internal/store/fs"
 	"github.com/spf13/cobra"
 )
 
@@ -31,17 +32,16 @@ func newInitCmd() *cobra.Command {
 			}
 
 			storeDir := filepath.Join(".", ".scanner")
-			dirs := []string{
-				storeDir,
-				filepath.Join(storeDir, "artifacts"),
-				filepath.Join(storeDir, "findings"),
-				filepath.Join(storeDir, "events"),
-				filepath.Join(storeDir, "snapshots"),
+			store := fs.New(storeDir)
+
+			cwd, err := os.Getwd()
+			if err != nil {
+				return fmt.Errorf("get working directory: %w", err)
 			}
-			for _, d := range dirs {
-				if err := os.MkdirAll(d, 0755); err != nil {
-					return fmt.Errorf("create directory %s: %w", d, err)
-				}
+			targetName := filepath.Base(cwd)
+
+			if err := store.Init(targetName); err != nil {
+				return fmt.Errorf("init store: %w", err)
 			}
 
 			fmt.Println("Initialized scanner config and store")
