@@ -1,0 +1,37 @@
+target:
+  path: .
+  name: my-project
+
+store:
+  backend: filesystem
+  path: .scanner
+  retention:
+    snapshots: 10
+
+chunking:
+  strategy: whole
+  config:
+    ignore: [vendor/, node_modules/]
+
+cache:
+  enabled: true
+  file_patterns:
+    - "**/*.go"
+    - "**/*.py"
+    - "**/*.js"
+
+modules:
+  - name: grep-todo
+    command: ./examples/modules/grep-todo/grep-todo.sh
+    timeout: 1m
+    scope: target
+
+pipelines:
+  - name: quick
+    modules: [grep-todo]
+
+hooks: []
+
+defaults:
+  timeout: 5m
+  force: false

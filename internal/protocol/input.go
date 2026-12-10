@@ -1,0 +1,25 @@
+package protocol
+
+import "github.com/opensecbench/scanner/internal/core"
+
+type ModuleInput struct {
+	Version           string         `json:"version"`
+	Target            core.Target    `json:"target"`
+	Chunk             *core.Chunk    `json:"chunk,omitempty"`
+	Config            map[string]any `json:"config,omitempty"`
+	ArtifactsDir      string         `json:"artifacts_dir"`
+	PreviousArtifacts []core.Artifact `json:"previous_artifacts,omitempty"`
+	InputArtifacts    []core.Artifact `json:"input_artifacts,omitempty"`
+	Cache             *CacheInfo     `json:"cache,omitempty"`
+}
+
+type CacheInfo struct {
+	ChangedFiles []string `json:"changed_files,omitempty"`
+	AllChanged   bool     `json:"all_changed"`
+}
+
+type ChunkerInput struct {
+	Version string         `json:"version"`
+	Target  core.Target    `json:"target"`
+	Config  map[string]any `json:"config,omitempty"`
+}

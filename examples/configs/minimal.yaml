@@ -1,0 +1,6 @@
+target:
+  path: .
+
+modules:
+  - name: grep-todo
+    command: ./examples/modules/grep-todo/grep-todo.sh
