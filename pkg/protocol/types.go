@@ -52,9 +52,20 @@ type OutputMessage struct {
 
 	Finding  *FindingOutput  `json:"finding,omitempty"`
 	Artifact *ArtifactOutput `json:"artifact,omitempty"`
+	Usage    *UsageOutput    `json:"usage,omitempty"`
 
 	TotalFindings int            `json:"total_findings,omitempty"`
 	BySeverity    map[string]int `json:"by_severity,omitempty"`
+}
+
+// UsageOutput reports token and cost metrics from LLM-based modules.
+// Emit one or more {"type": "usage", "usage": {...}} messages during execution.
+type UsageOutput struct {
+	InputTokens  int64   `json:"input_tokens,omitempty"`
+	OutputTokens int64   `json:"output_tokens,omitempty"`
+	TotalTokens  int64   `json:"total_tokens,omitempty"`
+	Cost         float64 `json:"cost,omitempty"`
+	Model        string  `json:"model,omitempty"`
 }
 
 type FindingOutput struct {

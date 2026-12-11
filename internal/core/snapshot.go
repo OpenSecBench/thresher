@@ -5,6 +5,7 @@ import "time"
 type ChunkState struct {
 	ContentHash string `json:"content_hash"`
 	FileCount   int    `json:"file_count"`
+	ByteSize    int64  `json:"byte_size,omitempty"`
 }
 
 type Snapshot struct {

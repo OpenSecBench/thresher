@@ -136,6 +136,16 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 				}
 				result.Artifacts = append(result.Artifacts, art)
 			}
+		case protocol.MsgUsage:
+			if msg.Usage != nil {
+				result.Usage.InputTokens += msg.Usage.InputTokens
+				result.Usage.OutputTokens += msg.Usage.OutputTokens
+				result.Usage.TotalTokens += msg.Usage.TotalTokens
+				result.Usage.Cost += msg.Usage.Cost
+				if msg.Usage.Model != "" {
+					result.Usage.Model = msg.Usage.Model
+				}
+			}
 		}
 		return nil
 	})

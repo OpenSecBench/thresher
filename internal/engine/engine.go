@@ -99,6 +99,8 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 			if !e.Force {
 				if prev, ok := prevChunks[ch.Name]; ok && prev.ContentHash == ch.Hash {
 					cached := e.carryForwardChunkResults(ctx, target, moduleName, ch.Name, prev)
+					cached.Usage.BytesSkipped = ch.ByteSize
+					cached.Usage.ChunksSkipped = 1
 					if e.LogFunc != nil {
 						e.LogFunc("chunk %s: unchanged, %d findings carried forward", ch.Name, len(cached.Findings))
 					}
@@ -113,6 +115,8 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 			if err != nil {
 				return nil, fmt.Errorf("run module %s on chunk %s: %w", moduleName, ch.Name, err)
 			}
+			result.Usage.BytesIn += ch.ByteSize
+			result.Usage.ChunksRun++
 			mergeResult(&combined, result)
 		}
 	} else {
@@ -151,6 +155,24 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 				},
 			})
 		}
+		eventData := map[string]any{
+			"findings":  len(combined.Findings),
+			"artifacts": len(combined.Artifacts),
+			"status":    string(combined.Status),
+		}
+		if u := combined.Usage; u.TotalTokens > 0 || u.BytesIn > 0 {
+			eventData["usage"] = map[string]any{
+				"input_tokens":   u.InputTokens,
+				"output_tokens":  u.OutputTokens,
+				"total_tokens":   u.TotalTokens,
+				"cost":           u.Cost,
+				"model":          u.Model,
+				"bytes_in":       u.BytesIn,
+				"bytes_skipped":  u.BytesSkipped,
+				"chunks_run":     u.ChunksRun,
+				"chunks_skipped": u.ChunksSkipped,
+			}
+		}
 		scanEvent := core.Event{
 			ID:        eventID(target.Name, moduleName),
 			Kind:      core.EventScanCompleted,
@@ -158,11 +180,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 			Ref:       target.Ref,
 			Module:    moduleName,
 			Timestamp: time.Now(),
-			Data: map[string]any{
-				"findings":  len(combined.Findings),
-				"artifacts": len(combined.Artifacts),
-				"status":    string(combined.Status),
-			},
+			Data:      eventData,
 		}
 		if err := e.Store.WriteEvent(ctx, scanEvent); err != nil {
 			return nil, fmt.Errorf("write event: %w", err)
@@ -237,6 +255,7 @@ func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleNa
 		chunkStates[ch.Name] = core.ChunkState{
 			ContentHash: ch.Hash,
 			FileCount:   len(ch.Files),
+			ByteSize:    ch.ByteSize,
 		}
 	}
 
@@ -293,6 +312,18 @@ func mergeResult(combined, result *core.ModuleResult) {
 		combined.Log += "\n"
 	}
 	combined.Log += result.Log
+
+	combined.Usage.InputTokens += result.Usage.InputTokens
+	combined.Usage.OutputTokens += result.Usage.OutputTokens
+	combined.Usage.TotalTokens += result.Usage.TotalTokens
+	combined.Usage.Cost += result.Usage.Cost
+	combined.Usage.BytesIn += result.Usage.BytesIn
+	combined.Usage.BytesSkipped += result.Usage.BytesSkipped
+	combined.Usage.ChunksRun += result.Usage.ChunksRun
+	combined.Usage.ChunksSkipped += result.Usage.ChunksSkipped
+	if result.Usage.Model != "" {
+		combined.Usage.Model = result.Usage.Model
+	}
 
 	if result.Status == core.StatusError {
 		combined.Status = core.StatusError

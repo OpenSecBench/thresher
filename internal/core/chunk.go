@@ -4,6 +4,7 @@ type Chunk struct {
 	Name     string            `json:"name"`
 	Files    []string          `json:"files"`
 	Hash     string            `json:"hash"`
+	ByteSize int64             `json:"byte_size,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
 }
 

@@ -18,6 +18,7 @@ const (
 	MsgArtifact MessageType = "artifact"
 	MsgSummary  MessageType = "summary"
 	MsgChunk    MessageType = "chunk"
+	MsgUsage    MessageType = "usage"
 )
 
 type OutputMessage struct {
@@ -40,6 +41,17 @@ type OutputMessage struct {
 
 	// chunk (from chunker)
 	Chunk *core.Chunk `json:"chunk,omitempty"`
+
+	// usage (token/cost reporting from LLM-based modules)
+	Usage *UsageOutput `json:"usage,omitempty"`
+}
+
+type UsageOutput struct {
+	InputTokens  int64   `json:"input_tokens,omitempty"`
+	OutputTokens int64   `json:"output_tokens,omitempty"`
+	TotalTokens  int64   `json:"total_tokens,omitempty"`
+	Cost         float64 `json:"cost,omitempty"`
+	Model        string  `json:"model,omitempty"`
 }
 
 type ArtifactOutput struct {

@@ -31,4 +31,17 @@ type ModuleResult struct {
 	Log        string        `json:"log,omitempty"`
 	Duration   time.Duration `json:"duration"`
 	Error      string        `json:"error,omitempty"`
+	Usage      Usage         `json:"usage,omitempty"`
+}
+
+type Usage struct {
+	InputTokens  int64   `json:"input_tokens,omitempty"`
+	OutputTokens int64   `json:"output_tokens,omitempty"`
+	TotalTokens  int64   `json:"total_tokens,omitempty"`
+	Cost         float64 `json:"cost,omitempty"`
+	Model        string  `json:"model,omitempty"`
+	BytesIn      int64   `json:"bytes_in,omitempty"`
+	BytesSkipped int64   `json:"bytes_skipped,omitempty"`
+	ChunksRun    int     `json:"chunks_run,omitempty"`
+	ChunksSkipped int    `json:"chunks_skipped,omitempty"`
 }

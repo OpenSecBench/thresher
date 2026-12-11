@@ -29,8 +29,39 @@ func (f *TextFormatter) FormatModuleResult(r *core.ModuleResult) {
 		}
 	}
 
+	u := r.Usage
+	if u.TotalTokens > 0 || u.BytesIn > 0 || u.BytesSkipped > 0 {
+		fmt.Fprintf(f.W, "Usage:\n")
+		if u.ChunksRun > 0 || u.ChunksSkipped > 0 {
+			fmt.Fprintf(f.W, "  Chunks: %d run, %d skipped (cached)\n", u.ChunksRun, u.ChunksSkipped)
+		}
+		if u.BytesIn > 0 || u.BytesSkipped > 0 {
+			fmt.Fprintf(f.W, "  Bytes: %s analyzed, %s skipped\n", formatBytes(u.BytesIn), formatBytes(u.BytesSkipped))
+		}
+		if u.TotalTokens > 0 {
+			fmt.Fprintf(f.W, "  Tokens: %d in, %d out (%d total)\n", u.InputTokens, u.OutputTokens, u.TotalTokens)
+		}
+		if u.Cost > 0 {
+			fmt.Fprintf(f.W, "  Cost: $%.4f\n", u.Cost)
+		}
+		if u.Model != "" {
+			fmt.Fprintf(f.W, "  Model: %s\n", u.Model)
+		}
+	}
+
 	if r.Error != "" {
 		fmt.Fprintf(f.W, "Error: %s\n", r.Error)
+	}
+}
+
+func formatBytes(b int64) string {
+	switch {
+	case b >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(b)/float64(1<<20))
+	case b >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(b)/float64(1<<10))
+	default:
+		return fmt.Sprintf("%d B", b)
 	}
 }
 

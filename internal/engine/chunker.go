@@ -54,15 +54,16 @@ func (c *Chunker) chunkWhole(target core.Target) ([]core.Chunk, error) {
 		return nil, err
 	}
 
-	hash, err := hashFilesAbs(target.Path, files)
+	hash, byteSize, err := hashFilesAbs(target.Path, files)
 	if err != nil {
 		return nil, err
 	}
 
 	return []core.Chunk{{
-		Name:  target.Name,
-		Files: files,
-		Hash:  hash,
+		Name:     target.Name,
+		Files:    files,
+		Hash:     hash,
+		ByteSize: byteSize,
 	}}, nil
 }
 
@@ -93,27 +94,29 @@ func (c *Chunker) chunkByDirectory(target core.Target) ([]core.Chunk, error) {
 			files[i] = filepath.Join(entry.Name(), f)
 		}
 
-		hash, err := hashFilesAbs(target.Path, files)
+		hash, byteSize, err := hashFilesAbs(target.Path, files)
 		if err != nil {
 			return nil, err
 		}
 
 		chunks = append(chunks, core.Chunk{
-			Name:  entry.Name(),
-			Files: files,
-			Hash:  hash,
+			Name:     entry.Name(),
+			Files:    files,
+			Hash:     hash,
+			ByteSize: byteSize,
 		})
 	}
 
 	if len(rootFiles) > 0 {
-		hash, err := hashFilesAbs(target.Path, rootFiles)
+		hash, byteSize, err := hashFilesAbs(target.Path, rootFiles)
 		if err != nil {
 			return nil, err
 		}
 		chunks = append([]core.Chunk{{
-			Name:  ".",
-			Files: rootFiles,
-			Hash:  hash,
+			Name:     ".",
+			Files:    rootFiles,
+			Hash:     hash,
+			ByteSize: byteSize,
 		}}, chunks...)
 	}
 
@@ -147,12 +150,15 @@ func (c *Chunker) chunkExec(ctx context.Context, target core.Target) ([]core.Chu
 	parseErr := protocol.ParseNDJSON(&stdout, func(msg protocol.OutputMessage) error {
 		if msg.Type == protocol.MsgChunk && msg.Chunk != nil {
 			ch := *msg.Chunk
-			if ch.Hash == "" {
-				hash, err := hashFilesAbs(target.Path, ch.Files)
+			if ch.Hash == "" || ch.ByteSize == 0 {
+				hash, byteSize, err := hashFilesAbs(target.Path, ch.Files)
 				if err != nil {
 					return err
 				}
-				ch.Hash = hash
+				if ch.Hash == "" {
+					ch.Hash = hash
+				}
+				ch.ByteSize = byteSize
 			}
 			chunks = append(chunks, ch)
 		}
@@ -196,25 +202,27 @@ func shouldIgnore(name string) bool {
 	return defaultIgnores[name]
 }
 
-func hashFilesAbs(root string, relPaths []string) (string, error) {
+func hashFilesAbs(root string, relPaths []string) (string, int64, error) {
 	if len(relPaths) == 0 {
 		h := sha256.Sum256([]byte("empty:" + root))
-		return fmt.Sprintf("%x", h), nil
+		return fmt.Sprintf("%x", h), 0, nil
 	}
 
 	sorted := make([]string, len(relPaths))
 	copy(sorted, relPaths)
 	sort.Strings(sorted)
 
+	var totalBytes int64
 	h := sha256.New()
 	for _, rel := range sorted {
 		abs := filepath.Join(root, rel)
 		data, err := os.ReadFile(abs)
 		if err != nil {
-			return "", fmt.Errorf("hash file %s: %w", rel, err)
+			return "", 0, fmt.Errorf("hash file %s: %w", rel, err)
 		}
+		totalBytes += int64(len(data))
 		fh := sha256.Sum256(data)
 		fmt.Fprintf(h, "%s:%x\n", rel, fh)
 	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
+	return fmt.Sprintf("%x", h.Sum(nil)), totalBytes, nil
 }
