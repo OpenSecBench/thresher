@@ -33,7 +33,9 @@ func newFindingsCmd() *cobra.Command {
 			q := core.FindingQuery{
 				Source:   module,
 				Severity: core.Severity(severity),
-				Status:   core.FindingStatus(status),
+			}
+			if status != "all" {
+				q.Status = core.FindingStatus(status)
 			}
 
 			findings, err := eng.Store.ListFindings(ctx, q)
@@ -61,7 +63,7 @@ func newFindingsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&severity, "severity", "", "filter by severity (critical, high, medium, low, info)")
 	cmd.Flags().StringVar(&module, "module", "", "filter by source module")
-	cmd.Flags().StringVar(&status, "status", "", "filter by status (open, fixed, suppressed)")
+	cmd.Flags().StringVar(&status, "status", "open", "filter by status (open, fixed, suppressed, all)")
 	cmd.Flags().StringVarP(&formatStr, "format", "f", "text", "output format (text, json, csv, sarif)")
 
 	cmd.AddCommand(newSuppressCmd())

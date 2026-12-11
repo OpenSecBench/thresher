@@ -249,6 +249,11 @@ func (s *FSStore) ListFindings(_ context.Context, q core.FindingQuery) ([]core.F
 			if q.Source != "" && f.Source != q.Source {
 				continue
 			}
+			if q.Chunk != "" {
+				if chunk, ok := f.Metadata["chunk"].(string); !ok || chunk != q.Chunk {
+					continue
+				}
+			}
 			if q.Severity != "" && f.Severity != q.Severity {
 				continue
 			}

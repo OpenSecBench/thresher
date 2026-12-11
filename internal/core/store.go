@@ -34,6 +34,7 @@ type ArtifactQuery struct {
 type FindingQuery struct {
 	Target   string
 	Source   string
+	Chunk    string
 	Severity Severity
 	Status   FindingStatus
 	Limit    int

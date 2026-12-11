@@ -123,6 +123,10 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		mergeResult(&combined, result)
 	}
 
+	if spec.Scope == "chunk" && e.Store != nil {
+		e.reconcileFindings(ctx, target, moduleName, chunks, &combined)
+	}
+
 	snap := e.buildSnapshot(target, chunks, moduleName, &combined)
 
 	if e.Store != nil {
@@ -247,7 +251,8 @@ func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleNa
 
 	treeHash := computeTreeHash(chunks)
 	chunkerCfgHash := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%v", e.Config.Chunking))))
-	snapID := fmt.Sprintf("%x", sha256.Sum256([]byte(target.Name+":"+chunkerCfgHash+":"+treeHash)))
+	now := time.Now()
+	snapID := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%s:%d", target.Name, chunkerCfgHash, treeHash, now.UnixNano()))))
 
 	return core.Snapshot{
 		ID:            snapID[:32],
@@ -257,12 +262,12 @@ func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleNa
 		ChunkerConfig: chunkerCfgHash[:32],
 		Chunks:        chunkStates,
 		Artifacts:     artifacts,
-		CreatedAt:     time.Now(),
+		CreatedAt:     now,
 		Complete:      result.Status != core.StatusError,
 		Provenance: map[string]core.Provenance{
 			moduleName: {
 				Command:   result.ModuleName,
-				Timestamp: time.Now(),
+				Timestamp: now,
 			},
 		},
 	}
@@ -313,21 +318,73 @@ func (e *Engine) loadPreviousChunkState(ctx context.Context, target core.Target,
 	if e.Store == nil {
 		return nil
 	}
+	cfgHash := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%v", e.Config.Chunking))))[:32]
+
+	findMatchingSnapshot := func(snaps []core.Snapshot) *core.Snapshot {
+		for i := range snaps {
+			if snaps[i].ChunkerConfig == cfgHash {
+				return &snaps[i]
+			}
+		}
+		return nil
+	}
+
 	if target.Ref != "" {
 		snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{
 			Target: target.Name,
 			Ref:    target.Ref,
-			Limit:  1,
 		})
-		if err == nil && len(snaps) > 0 {
-			return snaps[0].Chunks
+		if err == nil {
+			if s := findMatchingSnapshot(snaps); s != nil {
+				return s.Chunks
+			}
 		}
 	}
-	snap, err := e.Store.GetLatestSnapshot(ctx, target.Name)
+	snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{
+		Target: target.Name,
+	})
 	if err != nil {
 		return nil
 	}
-	return snap.Chunks
+	if s := findMatchingSnapshot(snaps); s != nil {
+		return s.Chunks
+	}
+	return nil
+}
+
+func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, moduleName string, chunks []core.Chunk, combined *core.ModuleResult) {
+	currentChunks := make(map[string]bool, len(chunks))
+	for _, ch := range chunks {
+		currentChunks[ch.Name] = true
+	}
+
+	currentFindingIDs := make(map[string]bool, len(combined.Findings))
+	for _, f := range combined.Findings {
+		currentFindingIDs[f.ID] = true
+	}
+
+	stored, _ := e.Store.ListFindings(ctx, core.FindingQuery{Source: moduleName})
+	now := time.Now()
+	for _, f := range stored {
+		if f.Status != core.FindingOpen {
+			continue
+		}
+		chunk, hasChunk := f.Metadata["chunk"].(string)
+		if !hasChunk {
+			continue
+		}
+		if !currentChunks[chunk] {
+			f.Status = core.FindingFixed
+			f.LastSeen = now
+			e.Store.WriteFinding(ctx, f)
+			continue
+		}
+		if !currentFindingIDs[f.ID] {
+			f.Status = core.FindingFixed
+			f.LastSeen = now
+			e.Store.WriteFinding(ctx, f)
+		}
+	}
 }
 
 func (e *Engine) carryForwardChunkResults(ctx context.Context, target core.Target, moduleName, chunkName string, prev core.ChunkState) *core.ModuleResult {
@@ -353,12 +410,10 @@ func (e *Engine) carryForwardChunkResults(ctx context.Context, target core.Targe
 
 	findings, _ := e.Store.ListFindings(ctx, core.FindingQuery{
 		Source: moduleName,
+		Chunk:  chunkName,
+		Status: core.FindingOpen,
 	})
-	for _, f := range findings {
-		if chunk, ok := f.Metadata["chunk"].(string); ok && chunk == chunkName {
-			result.Findings = append(result.Findings, f)
-		}
-	}
+	result.Findings = append(result.Findings, findings...)
 
 	return result
 }

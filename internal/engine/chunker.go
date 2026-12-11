@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/opensecbench/scanner/internal/core"
 	"github.com/opensecbench/scanner/internal/protocol"
@@ -172,6 +171,12 @@ func collectFiles(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if d.IsDir() && shouldIgnore(d.Name()) && path != root {
 			return filepath.SkipDir
 		}
@@ -188,10 +193,15 @@ func collectFiles(root string) ([]string, error) {
 }
 
 func shouldIgnore(name string) bool {
-	return defaultIgnores[name] || strings.HasPrefix(name, ".")
+	return defaultIgnores[name]
 }
 
 func hashFilesAbs(root string, relPaths []string) (string, error) {
+	if len(relPaths) == 0 {
+		h := sha256.Sum256([]byte("empty:" + root))
+		return fmt.Sprintf("%x", h), nil
+	}
+
 	sorted := make([]string, len(relPaths))
 	copy(sorted, relPaths)
 	sort.Strings(sorted)
