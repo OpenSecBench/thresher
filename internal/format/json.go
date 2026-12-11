@@ -35,6 +35,16 @@ func (f *JSONFormatter) FormatEventList(events []core.Event) error {
 	return f.encode(events)
 }
 
+func (f *JSONFormatter) FormatChunkCoverage(chunks []core.Chunk, allFiles, covered, uncovered []string, overlaps map[string][]string) error {
+	return f.encode(map[string]any{
+		"chunks":    chunks,
+		"total":     len(allFiles),
+		"covered":   len(covered),
+		"uncovered": uncovered,
+		"overlaps":  overlaps,
+	})
+}
+
 func (f *JSONFormatter) encode(v any) error {
 	enc := json.NewEncoder(f.W)
 	enc.SetIndent("", "  ")
