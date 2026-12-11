@@ -7,6 +7,7 @@ import (
 	"github.com/opensecbench/scanner/internal/config"
 	"github.com/opensecbench/scanner/internal/engine"
 	"github.com/opensecbench/scanner/internal/git"
+	"github.com/opensecbench/scanner/internal/hook"
 	"github.com/opensecbench/scanner/internal/store/fs"
 )
 
@@ -53,5 +54,8 @@ func newEngine(cfg *config.Config) *engine.Engine {
 	store := fs.New(cfg.Store.Path)
 	eng := engine.New(cfg, store)
 	eng.Registry = fs.NewFileRegistry(cfg.Store.Path)
+	if len(cfg.Hooks) > 0 {
+		eng.HookBus = hook.NewBus(cfg.Hooks, os.Stderr)
+	}
 	return eng
 }

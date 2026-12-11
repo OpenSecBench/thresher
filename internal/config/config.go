@@ -149,6 +149,22 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
+	hookNames := make(map[string]bool)
+	for _, h := range c.Hooks {
+		if h.Name == "" {
+			return fmt.Errorf("hook name is required")
+		}
+		if hookNames[h.Name] {
+			return fmt.Errorf("duplicate hook name: %q", h.Name)
+		}
+		hookNames[h.Name] = true
+		if h.Command == "" && h.URL == "" {
+			return fmt.Errorf("hook %q: command or url is required", h.Name)
+		}
+		if len(h.On) == 0 {
+			return fmt.Errorf("hook %q: at least one event kind is required", h.Name)
+		}
+	}
 	return nil
 }
 

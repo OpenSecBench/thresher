@@ -9,6 +9,7 @@ import (
 
 	"github.com/opensecbench/scanner/internal/config"
 	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/scanner/internal/hook"
 )
 
 type Engine struct {
@@ -17,6 +18,7 @@ type Engine struct {
 	Registry core.Registry
 	Runner   *Runner
 	Chunker  *Chunker
+	HookBus  *hook.Bus
 	Force    bool
 	DryRun   bool
 }
@@ -38,6 +40,10 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 	spec := e.Config.FindModule(moduleName)
 	if spec == nil {
 		return nil, fmt.Errorf("unknown module: %s", moduleName)
+	}
+
+	if e.HookBus != nil && spec.Sensitivity == "high" {
+		e.HookBus.SetSensitivity(moduleName, true)
 	}
 
 	target := e.Config.ResolveTarget()
@@ -112,8 +118,21 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 			if err := e.Store.WriteFinding(ctx, f); err != nil {
 				return nil, fmt.Errorf("write finding: %w", err)
 			}
+			e.fireHook(ctx, core.Event{
+				ID:        eventID(target.Name, "finding.new"),
+				Kind:      core.EventFindingNew,
+				Target:    target.Name,
+				Ref:       target.Ref,
+				Module:    moduleName,
+				Timestamp: time.Now(),
+				Data: map[string]any{
+					"finding_id": f.ID,
+					"severity":   string(f.Severity),
+					"title":      f.Title,
+				},
+			})
 		}
-		e.Store.WriteEvent(ctx, core.Event{
+		scanEvent := core.Event{
 			ID:        eventID(target.Name, moduleName),
 			Kind:      core.EventScanCompleted,
 			Target:    target.Name,
@@ -125,7 +144,9 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 				"artifacts": len(combined.Artifacts),
 				"status":    string(combined.Status),
 			},
-		})
+		}
+		e.Store.WriteEvent(ctx, scanEvent)
+		e.fireHook(ctx, scanEvent)
 	}
 
 	if e.Registry != nil {
@@ -256,6 +277,12 @@ func mergeResult(combined, result *core.ModuleResult) {
 		combined.Error = result.Error
 	} else if result.Status == core.StatusFailure && combined.Status != core.StatusError {
 		combined.Status = core.StatusFailure
+	}
+}
+
+func (e *Engine) fireHook(ctx context.Context, event core.Event) {
+	if e.HookBus != nil {
+		e.HookBus.Fire(ctx, event)
 	}
 }
 

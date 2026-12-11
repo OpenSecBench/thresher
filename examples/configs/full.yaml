@@ -30,7 +30,14 @@ pipelines:
   - name: quick
     modules: [grep-todo]
 
-hooks: []
+hooks:
+  - name: notify-findings
+    on: [finding.new]
+    command: "jq -c '{severity: .data.severity, title: .data.title}'"
+  - name: scan-webhook
+    on: [scan.completed]
+    url: "https://example.com/webhooks/scanner"
+    timeout: 10s
 
 defaults:
   timeout: 5m
