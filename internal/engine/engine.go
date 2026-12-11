@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/opensecbench/scanner/internal/config"
@@ -21,6 +22,7 @@ type Engine struct {
 	HookBus  *hook.Bus
 	Force    bool
 	DryRun   bool
+	LogFunc  func(format string, args ...any)
 }
 
 func New(cfg *config.Config, store core.Store) *Engine {
@@ -92,8 +94,22 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 	combined.Status = core.StatusSuccess
 
 	if spec.Scope == "chunk" {
+		prevChunks := e.loadPreviousChunkState(ctx, target, moduleName)
 		for _, ch := range chunks {
 			ch := ch
+			if !e.Force {
+				if prev, ok := prevChunks[ch.Name]; ok && prev.ContentHash == ch.Hash {
+					cached := e.carryForwardChunkResults(ctx, target, moduleName, ch.Name, prev)
+					if e.LogFunc != nil {
+						e.LogFunc("chunk %s: unchanged, %d findings carried forward", ch.Name, len(cached.Findings))
+					}
+					mergeResult(&combined, cached)
+					continue
+				}
+			}
+			if e.LogFunc != nil {
+				e.LogFunc("chunk %s: changed, executing %s", ch.Name, moduleName)
+			}
 			result, err := e.Runner.Run(ctx, *spec, target, &ch, opts)
 			if err != nil {
 				return nil, fmt.Errorf("run module %s on chunk %s: %w", moduleName, ch.Name, err)
@@ -292,4 +308,55 @@ func eventID(target, module string) string {
 	raw := fmt.Sprintf("%s:%s:%d", target, module, time.Now().UnixNano())
 	h := sha256.Sum256([]byte(raw))
 	return fmt.Sprintf("%x", h)[:32]
+}
+
+func (e *Engine) loadPreviousChunkState(ctx context.Context, target core.Target, moduleName string) map[string]core.ChunkState {
+	if e.Store == nil {
+		return nil
+	}
+	snap, err := e.Store.GetLatestSnapshot(ctx, target.Name)
+	if err != nil {
+		return nil
+	}
+	return snap.Chunks
+}
+
+func (e *Engine) carryForwardChunkResults(ctx context.Context, target core.Target, moduleName, chunkName string, prev core.ChunkState) *core.ModuleResult {
+	result := &core.ModuleResult{
+		ModuleName: moduleName,
+		Status:     core.StatusSkipped,
+		Log:        fmt.Sprintf("chunk %s unchanged (hash %s), carried forward", chunkName, prev.ContentHash[:12]),
+	}
+
+	if e.Store == nil {
+		return result
+	}
+
+	arts, _ := e.Store.ListArtifacts(ctx, core.ArtifactQuery{
+		Target: target.Name,
+		Source: moduleName,
+	})
+	for _, a := range arts {
+		if a.Chunk == chunkName {
+			result.Artifacts = append(result.Artifacts, a)
+		}
+	}
+
+	findings, _ := e.Store.ListFindings(ctx, core.FindingQuery{
+		Source: moduleName,
+	})
+	for _, f := range findings {
+		if f.Location != nil && chunkContainsFile(chunkName, f.Location.File) {
+			result.Findings = append(result.Findings, f)
+		}
+	}
+
+	return result
+}
+
+func chunkContainsFile(chunkName, filePath string) bool {
+	if chunkName == "." {
+		return !strings.Contains(filePath, "/")
+	}
+	return strings.HasPrefix(filePath, chunkName+"/") || filePath == chunkName
 }

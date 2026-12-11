@@ -69,6 +69,9 @@ func newEngine(cfg *config.Config) *engine.Engine {
 	store := fs.New(cfg.Store.Path)
 	eng := engine.New(cfg, store)
 	eng.Registry = fs.NewFileRegistry(cfg.Store.Path)
+	if verbose || debug {
+		eng.LogFunc = logVerbose
+	}
 	if len(cfg.Hooks) > 0 {
 		eng.HookBus = hook.NewBus(cfg.Hooks, os.Stderr)
 	}
