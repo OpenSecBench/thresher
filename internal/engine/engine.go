@@ -12,10 +12,13 @@ import (
 )
 
 type Engine struct {
-	Config  *config.Config
-	Store   core.Store
-	Runner  *Runner
-	Chunker *Chunker
+	Config   *config.Config
+	Store    core.Store
+	Registry core.Registry
+	Runner   *Runner
+	Chunker  *Chunker
+	Force    bool
+	DryRun   bool
 }
 
 func New(cfg *config.Config, store core.Store) *Engine {
@@ -28,6 +31,10 @@ func New(cfg *config.Config, store core.Store) *Engine {
 }
 
 func (e *Engine) RunModule(ctx context.Context, moduleName string) (*core.ModuleResult, error) {
+	return e.runModuleWithInputs(ctx, moduleName, nil)
+}
+
+func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inputArtifacts map[string][]core.Artifact) (*core.ModuleResult, error) {
 	spec := e.Config.FindModule(moduleName)
 	if spec == nil {
 		return nil, fmt.Errorf("unknown module: %s", moduleName)
@@ -35,9 +42,43 @@ func (e *Engine) RunModule(ctx context.Context, moduleName string) (*core.Module
 
 	target := e.Config.ResolveTarget()
 
+	if !e.Force && e.Registry != nil && e.Config.Cache.IsEnabled() {
+		changed, _, err := e.Registry.HasChanged(ctx, target, e.Config.Cache.FilePatterns)
+		if err == nil && !changed {
+			lastRun, runErr := e.Registry.GetLastRun(ctx, target.Name, moduleName, target.Ref)
+			if runErr == nil && !lastRun.IsZero() {
+				return &core.ModuleResult{
+					ModuleName: moduleName,
+					Status:     core.StatusSkipped,
+				}, nil
+			}
+		}
+	}
+
+	if e.DryRun {
+		return &core.ModuleResult{
+			ModuleName: moduleName,
+			Status:     core.StatusSkipped,
+			Log:        "dry-run: would execute " + spec.Command,
+		}, nil
+	}
+
 	chunks, err := e.Chunker.Chunk(ctx, target)
 	if err != nil {
 		return nil, fmt.Errorf("chunker: %w", err)
+	}
+
+	var myInputArtifacts []core.Artifact
+	for _, depName := range spec.Inputs {
+		if arts, ok := inputArtifacts[depName]; ok {
+			myInputArtifacts = append(myInputArtifacts, arts...)
+		}
+	}
+
+	opts := &RunOpts{
+		InputArtifacts: myInputArtifacts,
+		AllChanged:     true,
+		ArtifactsDir:   e.Config.Store.Path,
 	}
 
 	var combined core.ModuleResult
@@ -47,14 +88,14 @@ func (e *Engine) RunModule(ctx context.Context, moduleName string) (*core.Module
 	if spec.Scope == "chunk" {
 		for _, ch := range chunks {
 			ch := ch
-			result, err := e.Runner.Run(ctx, *spec, target, &ch)
+			result, err := e.Runner.Run(ctx, *spec, target, &ch, opts)
 			if err != nil {
 				return nil, fmt.Errorf("run module %s on chunk %s: %w", moduleName, ch.Name, err)
 			}
 			mergeResult(&combined, result)
 		}
 	} else {
-		result, err := e.Runner.Run(ctx, *spec, target, nil)
+		result, err := e.Runner.Run(ctx, *spec, target, nil, opts)
 		if err != nil {
 			return nil, fmt.Errorf("run module %s: %w", moduleName, err)
 		}
@@ -73,7 +114,7 @@ func (e *Engine) RunModule(ctx context.Context, moduleName string) (*core.Module
 			}
 		}
 		e.Store.WriteEvent(ctx, core.Event{
-			ID:        fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%d", target.Name, moduleName, time.Now().UnixNano()))))[:32],
+			ID:        eventID(target.Name, moduleName),
 			Kind:      core.EventScanCompleted,
 			Target:    target.Name,
 			Ref:       target.Ref,
@@ -87,16 +128,62 @@ func (e *Engine) RunModule(ctx context.Context, moduleName string) (*core.Module
 		})
 	}
 
+	if e.Registry != nil {
+		e.Registry.SetLastRun(ctx, target.Name, moduleName, target.Ref, time.Now())
+	}
+
 	return &combined, nil
 }
 
 func (e *Engine) RunAll(ctx context.Context) ([]core.ModuleResult, error) {
+	sorted, err := topoSort(e.Config.Modules)
+	if err != nil {
+		return nil, fmt.Errorf("resolve module dependencies: %w", err)
+	}
+
+	artifactsByModule := make(map[string][]core.Artifact)
 	var results []core.ModuleResult
-	for _, mod := range e.Config.Modules {
-		result, err := e.RunModule(ctx, mod.Name)
+
+	for _, mod := range sorted {
+		result, err := e.runModuleWithInputs(ctx, mod.Name, artifactsByModule)
 		if err != nil {
 			return results, err
 		}
+		artifactsByModule[mod.Name] = result.Artifacts
+		results = append(results, *result)
+	}
+	return results, nil
+}
+
+func (e *Engine) RunPipeline(ctx context.Context, pipelineName string) ([]core.ModuleResult, error) {
+	pipeline := e.Config.FindPipeline(pipelineName)
+	if pipeline == nil {
+		return nil, fmt.Errorf("unknown pipeline: %s", pipelineName)
+	}
+
+	var pipelineModules []core.ModuleSpec
+	for _, name := range pipeline.Modules {
+		spec := e.Config.FindModule(name)
+		if spec == nil {
+			return nil, fmt.Errorf("pipeline %q references unknown module %q", pipelineName, name)
+		}
+		pipelineModules = append(pipelineModules, *spec)
+	}
+
+	sorted, err := topoSort(pipelineModules)
+	if err != nil {
+		return nil, fmt.Errorf("resolve module dependencies: %w", err)
+	}
+
+	artifactsByModule := make(map[string][]core.Artifact)
+	var results []core.ModuleResult
+
+	for _, mod := range sorted {
+		result, err := e.runModuleWithInputs(ctx, mod.Name, artifactsByModule)
+		if err != nil {
+			return results, err
+		}
+		artifactsByModule[mod.Name] = result.Artifacts
 		results = append(results, *result)
 	}
 	return results, nil
@@ -121,9 +208,7 @@ func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleNa
 	}
 
 	treeHash := computeTreeHash(chunks)
-
 	chunkerCfgHash := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%v", e.Config.Chunking))))
-
 	snapID := fmt.Sprintf("%x", sha256.Sum256([]byte(target.Name+":"+chunkerCfgHash+":"+treeHash)))
 
 	return core.Snapshot{
@@ -172,4 +257,10 @@ func mergeResult(combined, result *core.ModuleResult) {
 	} else if result.Status == core.StatusFailure && combined.Status != core.StatusError {
 		combined.Status = core.StatusFailure
 	}
+}
+
+func eventID(target, module string) string {
+	raw := fmt.Sprintf("%s:%s:%d", target, module, time.Now().UnixNano())
+	h := sha256.Sum256([]byte(raw))
+	return fmt.Sprintf("%x", h)[:32]
 }

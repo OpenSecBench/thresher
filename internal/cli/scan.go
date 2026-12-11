@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/opensecbench/scanner/internal/core"
 	"github.com/opensecbench/scanner/internal/format"
 	"github.com/spf13/cobra"
 )
@@ -21,15 +22,14 @@ func newScanCmd() *cobra.Command {
 		Use:   "scan [pipeline]",
 		Short: "Run analysis modules",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_ = force  // TODO: wire to cache bypass in M2
-			_ = dryRun // TODO: implement in M2
-
 			cfg, err := loadConfig()
 			if err != nil {
 				return err
 			}
 
 			eng := newEngine(cfg)
+			eng.Force = force
+			eng.DryRun = dryRun
 
 			ctx := context.Background()
 
@@ -38,54 +38,29 @@ func newScanCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				switch output {
-				case "json":
-					f := &format.JSONFormatter{W: os.Stdout}
-					return f.FormatModuleResult(result)
-				default:
-					f := &format.TextFormatter{W: os.Stdout}
-					f.FormatModuleResult(result)
-				}
-				return nil
+				printResult(result, output)
+				return exitCodeFromResult(result)
 			}
 
 			if len(args) > 0 {
-				pipeline := cfg.FindPipeline(args[0])
-				if pipeline == nil {
-					return fmt.Errorf("unknown pipeline: %s", args[0])
+				results, err := eng.RunPipeline(ctx, args[0])
+				if err != nil {
+					return err
 				}
-				for _, mn := range pipeline.Modules {
-					result, err := eng.RunModule(ctx, mn)
-					if err != nil {
-						return err
-					}
-					switch output {
-					case "json":
-						f := &format.JSONFormatter{W: os.Stdout}
-						f.FormatModuleResult(result)
-					default:
-						f := &format.TextFormatter{W: os.Stdout}
-						f.FormatModuleResult(result)
-					}
+				for i := range results {
+					printResult(&results[i], output)
 				}
-				return nil
+				return exitCodeFromResults(results)
 			}
 
 			results, err := eng.RunAll(ctx)
 			if err != nil {
 				return err
 			}
-			for _, result := range results {
-				switch output {
-				case "json":
-					f := &format.JSONFormatter{W: os.Stdout}
-					f.FormatModuleResult(&result)
-				default:
-					f := &format.TextFormatter{W: os.Stdout}
-					f.FormatModuleResult(&result)
-				}
+			for i := range results {
+				printResult(&results[i], output)
 			}
-			return nil
+			return exitCodeFromResults(results)
 		},
 	}
 
@@ -95,4 +70,31 @@ func newScanCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&output, "output", "o", "text", "output format (text, json)")
 
 	return cmd
+}
+
+func printResult(result *core.ModuleResult, output string) {
+	switch output {
+	case "json":
+		f := &format.JSONFormatter{W: os.Stdout}
+		f.FormatModuleResult(result)
+	default:
+		f := &format.TextFormatter{W: os.Stdout}
+		f.FormatModuleResult(result)
+	}
+}
+
+func exitCodeFromResult(r *core.ModuleResult) error {
+	if r.Status == core.StatusError {
+		return fmt.Errorf("module %s failed: %s", r.ModuleName, r.Error)
+	}
+	return nil
+}
+
+func exitCodeFromResults(results []core.ModuleResult) error {
+	for _, r := range results {
+		if r.Status == core.StatusError {
+			return fmt.Errorf("module %s failed: %s", r.ModuleName, r.Error)
+		}
+	}
+	return nil
 }

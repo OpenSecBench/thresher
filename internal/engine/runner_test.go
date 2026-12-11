@@ -40,7 +40,7 @@ EOJSON
 		Path: dir,
 	}
 
-	result, err := runner.Run(context.Background(), spec, target, nil)
+	result, err := runner.Run(context.Background(), spec, target, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -89,7 +89,7 @@ exit 1
 	}
 	target := core.Target{Kind: core.TargetDirectory, Name: "t", Path: dir}
 
-	result, err := runner.Run(context.Background(), spec, target, nil)
+	result, err := runner.Run(context.Background(), spec, target, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ exit 2
 	}
 	target := core.Target{Kind: core.TargetDirectory, Name: "t", Path: dir}
 
-	result, err := runner.Run(context.Background(), spec, target, nil)
+	result, err := runner.Run(context.Background(), spec, target, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

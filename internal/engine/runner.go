@@ -24,14 +24,35 @@ func NewRunner(store core.Store) *Runner {
 	return &Runner{Store: store}
 }
 
-func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Target, chunk *core.Chunk) (*core.ModuleResult, error) {
+type RunOpts struct {
+	InputArtifacts []core.Artifact
+	ChangedFiles   []string
+	AllChanged     bool
+	ArtifactsDir   string
+}
+
+func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Target, chunk *core.Chunk, opts *RunOpts) (*core.ModuleResult, error) {
+	cacheInfo := &protocol.CacheInfo{AllChanged: true}
+	var inputArtifacts []core.Artifact
+	artifactsDir := ""
+
+	if opts != nil {
+		inputArtifacts = opts.InputArtifacts
+		artifactsDir = opts.ArtifactsDir
+		cacheInfo = &protocol.CacheInfo{
+			ChangedFiles: opts.ChangedFiles,
+			AllChanged:   opts.AllChanged,
+		}
+	}
+
 	input := protocol.ModuleInput{
-		Version:      "1",
-		Target:       target,
-		Chunk:        chunk,
-		Config:       spec.Config,
-		ArtifactsDir: "",
-		Cache:        &protocol.CacheInfo{AllChanged: true},
+		Version:        "1",
+		Target:         target,
+		Chunk:          chunk,
+		Config:         spec.Config,
+		ArtifactsDir:   artifactsDir,
+		InputArtifacts: inputArtifacts,
+		Cache:          cacheInfo,
 	}
 
 	inputJSON, err := json.Marshal(input)
