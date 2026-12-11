@@ -43,20 +43,29 @@ func (s *FSStore) Init(target string) error {
 
 // --- paths ---
 
+func sanitizeDirName(name string) string {
+	name = filepath.Base(name)
+	name = strings.ReplaceAll(name, "..", "_")
+	if name == "." || name == "/" || name == "" {
+		name = "_default"
+	}
+	return name
+}
+
 func (s *FSStore) artifactsDir(target string) string {
-	return filepath.Join(s.root, "artifacts", target)
+	return filepath.Join(s.root, "artifacts", sanitizeDirName(target))
 }
 
 func (s *FSStore) findingsDir(target string) string {
-	return filepath.Join(s.root, "findings", target)
+	return filepath.Join(s.root, "findings", sanitizeDirName(target))
 }
 
 func (s *FSStore) eventsDir(target string) string {
-	return filepath.Join(s.root, "events", target)
+	return filepath.Join(s.root, "events", sanitizeDirName(target))
 }
 
 func (s *FSStore) snapshotsDir(target string) string {
-	return filepath.Join(s.root, "snapshots", target)
+	return filepath.Join(s.root, "snapshots", sanitizeDirName(target))
 }
 
 // --- Artifacts ---

@@ -55,7 +55,7 @@ func (c *Chunker) chunkWhole(target core.Target) ([]core.Chunk, error) {
 		return nil, err
 	}
 
-	hash, err := hashFiles(target.Path, files)
+	hash, err := hashFilesAbs(target.Path, files)
 	if err != nil {
 		return nil, err
 	}
@@ -189,10 +189,6 @@ func collectFiles(root string) ([]string, error) {
 
 func shouldIgnore(name string) bool {
 	return defaultIgnores[name] || strings.HasPrefix(name, ".")
-}
-
-func hashFiles(root string, relPaths []string) (string, error) {
-	return hashFilesAbs(root, relPaths)
 }
 
 func hashFilesAbs(root string, relPaths []string) (string, error) {

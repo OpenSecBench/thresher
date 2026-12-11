@@ -34,6 +34,7 @@ func newScanCmd() *cobra.Command {
 			ctx := context.Background()
 
 			if moduleName != "" {
+				logVerbose("running module: %s", moduleName)
 				result, err := eng.RunModule(ctx, moduleName)
 				if err != nil {
 					return err
@@ -43,6 +44,7 @@ func newScanCmd() *cobra.Command {
 			}
 
 			if len(args) > 0 {
+				logVerbose("running pipeline: %s", args[0])
 				results, err := eng.RunPipeline(ctx, args[0])
 				if err != nil {
 					return err
@@ -53,6 +55,7 @@ func newScanCmd() *cobra.Command {
 				return exitCodeFromResults(results)
 			}
 
+			logVerbose("running all modules")
 			results, err := eng.RunAll(ctx)
 			if err != nil {
 				return err

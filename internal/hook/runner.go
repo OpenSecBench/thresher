@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/opensecbench/scanner/internal/core"
@@ -73,7 +76,37 @@ func runExec(ctx context.Context, spec core.HookSpec, payload []byte) (Result, e
 	}, nil
 }
 
+func validateWebhookURL(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("webhook URL must use http or https scheme, got %q", u.Scheme)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return fmt.Errorf("webhook URL has no host")
+	}
+	if strings.EqualFold(host, "localhost") || host == "127.0.0.1" || host == "::1" {
+		return fmt.Errorf("webhook URL must not target localhost")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
+			return fmt.Errorf("webhook URL must not target private/internal IP %s", host)
+		}
+		if host == "169.254.169.254" {
+			return fmt.Errorf("webhook URL must not target cloud metadata endpoint")
+		}
+	}
+	return nil
+}
+
 func runWebhook(ctx context.Context, spec core.HookSpec, payload []byte) (Result, error) {
+	if err := validateWebhookURL(spec.URL); err != nil {
+		return Result{Hook: spec.Name, Error: err.Error()}, nil
+	}
+
 	start := time.Now()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, spec.URL, bytes.NewReader(payload))

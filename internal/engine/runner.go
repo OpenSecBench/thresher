@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -166,7 +167,15 @@ func (r *Runner) storeArtifact(ctx context.Context, spec core.ModuleSpec, target
 	if out.Inline {
 		content = strings.NewReader(out.Content)
 	} else {
-		f, err := os.Open(out.Path)
+		absPath, err := filepath.Abs(out.Path)
+		if err != nil {
+			return core.Artifact{}, fmt.Errorf("resolve artifact path %s: %w", out.Path, err)
+		}
+		targetAbs, _ := filepath.Abs(target.Path)
+		if !strings.HasPrefix(absPath, targetAbs+string(filepath.Separator)) && absPath != targetAbs {
+			return core.Artifact{}, fmt.Errorf("artifact path %s escapes target directory %s", out.Path, target.Path)
+		}
+		f, err := os.Open(absPath)
 		if err != nil {
 			return core.Artifact{}, fmt.Errorf("open artifact file %s: %w", out.Path, err)
 		}

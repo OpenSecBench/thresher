@@ -145,7 +145,9 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 				"status":    string(combined.Status),
 			},
 		}
-		e.Store.WriteEvent(ctx, scanEvent)
+		if err := e.Store.WriteEvent(ctx, scanEvent); err != nil {
+			return nil, fmt.Errorf("write event: %w", err)
+		}
 		e.fireHook(ctx, scanEvent)
 	}
 

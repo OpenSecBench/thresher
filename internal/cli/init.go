@@ -22,7 +22,10 @@ func newInitCmd() *cobra.Command {
 		Use:   "init",
 		Short: "Initialize scanner config and artifact store",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			configPath := "scanner.yaml"
+			configPath := cfgFile
+			if configPath == "" {
+				configPath = "scanner.yaml"
+			}
 			if _, err := os.Stat(configPath); err == nil {
 				return fmt.Errorf("%s already exists", configPath)
 			}

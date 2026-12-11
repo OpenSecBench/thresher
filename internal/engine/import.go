@@ -62,25 +62,29 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 
 		if fileKind == "sarif" {
 			sf, err := os.Open(absPath)
-			if err == nil {
-				findings, parseErr := format.ParseSARIF(sf)
-				sf.Close()
-				if parseErr == nil {
-					for i := range findings {
-						findings[i].FirstSeen = now
-						findings[i].LastSeen = now
-						findings[i].Status = core.FindingOpen
-						if findings[i].Source == "" {
-							findings[i].Source = fileSource
-						}
-						if findings[i].ID == "" {
-							findings[i].ID = importFindingID(findings[i], target.Name)
-						}
-						e.Store.WriteFinding(ctx, findings[i])
-					}
-					allFindings = append(allFindings, findings...)
+			if err != nil {
+				return nil, nil, fmt.Errorf("reopen %s for SARIF parse: %w", fp, err)
+			}
+			findings, parseErr := format.ParseSARIF(sf)
+			sf.Close()
+			if parseErr != nil {
+				return nil, nil, fmt.Errorf("parse SARIF %s: %w", fp, parseErr)
+			}
+			for i := range findings {
+				findings[i].FirstSeen = now
+				findings[i].LastSeen = now
+				findings[i].Status = core.FindingOpen
+				if findings[i].Source == "" {
+					findings[i].Source = fileSource
+				}
+				if findings[i].ID == "" {
+					findings[i].ID = importFindingID(findings[i], target.Name)
+				}
+				if err := e.Store.WriteFinding(ctx, findings[i]); err != nil {
+					return nil, nil, fmt.Errorf("write finding from %s: %w", fp, err)
 				}
 			}
+			allFindings = append(allFindings, findings...)
 		}
 
 		e.Store.WriteEvent(ctx, core.Event{

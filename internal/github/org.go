@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 )
+
+const maxPages = 50
 
 type Repo struct {
 	Name     string `json:"name"`
@@ -29,7 +32,7 @@ func ListOrgRepos(ctx context.Context, org string, opts ListOpts) ([]Repo, error
 	var all []Repo
 	page := 1
 
-	for {
+	for page <= maxPages {
 		url := fmt.Sprintf("https://api.github.com/orgs/%s/repos?per_page=100&page=%d&type=all", org, page)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
@@ -51,7 +54,8 @@ func ListOrgRepos(ctx context.Context, org string, opts ListOpts) ([]Repo, error
 		}
 
 		var repos []Repo
-		if err := json.NewDecoder(resp.Body).Decode(&repos); err != nil {
+		limited := io.LimitReader(resp.Body, 10*1024*1024)
+		if err := json.NewDecoder(limited).Decode(&repos); err != nil {
 			resp.Body.Close()
 			return nil, fmt.Errorf("decode response: %w", err)
 		}
