@@ -86,7 +86,12 @@ func (c *Config) applyDefaults(configDir string) {
 	}
 
 	if c.Target.Name == "" {
-		c.Target.Name = filepath.Base(c.Target.Path)
+		absPath, err := filepath.Abs(c.Target.Path)
+		if err == nil {
+			c.Target.Name = filepath.Base(absPath)
+		} else {
+			c.Target.Name = filepath.Base(c.Target.Path)
+		}
 	}
 
 	if c.Store.Backend == "" {

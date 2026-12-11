@@ -27,6 +27,14 @@ func (f *JSONFormatter) FormatSnapshot(s *core.Snapshot) error {
 	return f.encode(s)
 }
 
+func (f *JSONFormatter) FormatSnapshotList(snapshots []core.Snapshot) error {
+	return f.encode(snapshots)
+}
+
+func (f *JSONFormatter) FormatEventList(events []core.Event) error {
+	return f.encode(events)
+}
+
 func (f *JSONFormatter) encode(v any) error {
 	enc := json.NewEncoder(f.W)
 	enc.SetIndent("", "  ")

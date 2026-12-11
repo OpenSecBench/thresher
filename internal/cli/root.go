@@ -20,7 +20,12 @@ func newRootCmd() *cobra.Command {
 
 	cmd.AddCommand(newInitCmd())
 	cmd.AddCommand(newScanCmd())
+	cmd.AddCommand(newFindingsCmd())
 	cmd.AddCommand(newArtifactsCmd())
+	cmd.AddCommand(newEventsCmd())
+	cmd.AddCommand(newSnapshotsCmd())
+	cmd.AddCommand(newManifestCmd())
+	cmd.AddCommand(newImportCmd())
 	cmd.AddCommand(newStatusCmd())
 	cmd.AddCommand(newVersionCmd())
 
