@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/opensecbench/scanner/internal/config"
@@ -50,7 +49,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 
 	target := e.Config.ResolveTarget()
 
-	if !e.Force && e.Registry != nil && e.Config.Cache.IsEnabled() {
+	if !e.Force && spec.Scope != "chunk" && e.Registry != nil && e.Config.Cache.IsEnabled() {
 		changed, _, err := e.Registry.HasChanged(ctx, target, e.Config.Cache.FilePatterns)
 		if err == nil && !changed {
 			lastRun, runErr := e.Registry.GetLastRun(ctx, target.Name, moduleName, target.Ref)
@@ -346,17 +345,10 @@ func (e *Engine) carryForwardChunkResults(ctx context.Context, target core.Targe
 		Source: moduleName,
 	})
 	for _, f := range findings {
-		if f.Location != nil && chunkContainsFile(chunkName, f.Location.File) {
+		if chunk, ok := f.Metadata["chunk"].(string); ok && chunk == chunkName {
 			result.Findings = append(result.Findings, f)
 		}
 	}
 
 	return result
-}
-
-func chunkContainsFile(chunkName, filePath string) bool {
-	if chunkName == "." {
-		return !strings.Contains(filePath, "/")
-	}
-	return strings.HasPrefix(filePath, chunkName+"/") || filePath == chunkName
 }

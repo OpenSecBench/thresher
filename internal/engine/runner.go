@@ -123,6 +123,9 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 					f.Metadata = map[string]any{}
 				}
 				f.Metadata["target"] = target.Name
+				if chunk != nil {
+					f.Metadata["chunk"] = chunk.Name
+				}
 				result.Findings = append(result.Findings, f)
 			}
 		case protocol.MsgArtifact:
