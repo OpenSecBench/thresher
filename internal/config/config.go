@@ -161,9 +161,7 @@ func (c *Config) Validate() error {
 		if h.Command == "" && h.URL == "" {
 			return fmt.Errorf("hook %q: command or url is required", h.Name)
 		}
-		if len(h.On) == 0 {
-			return fmt.Errorf("hook %q: at least one event kind is required", h.Name)
-		}
+		// empty On means catch-all (matches every event)
 	}
 	return nil
 }
