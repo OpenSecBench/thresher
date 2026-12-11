@@ -6,6 +6,8 @@ import (
 
 var (
 	cfgFile string
+	verbose bool
+	debug   bool
 )
 
 func newRootCmd() *cobra.Command {
@@ -17,6 +19,8 @@ func newRootCmd() *cobra.Command {
 	}
 
 	cmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default: scanner.yaml)")
+	cmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
+	cmd.PersistentFlags().BoolVar(&debug, "debug", false, "debug output")
 
 	cmd.AddCommand(newInitCmd())
 	cmd.AddCommand(newScanCmd())
@@ -27,6 +31,8 @@ func newRootCmd() *cobra.Command {
 	cmd.AddCommand(newManifestCmd())
 	cmd.AddCommand(newImportCmd())
 	cmd.AddCommand(newConfigCmd())
+	cmd.AddCommand(newGCCmd())
+	cmd.AddCommand(newCompletionCmd())
 	cmd.AddCommand(newStatusCmd())
 	cmd.AddCommand(newVersionCmd())
 

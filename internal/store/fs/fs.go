@@ -431,6 +431,21 @@ func (s *FSStore) ListSnapshots(_ context.Context, q core.SnapshotQuery) ([]core
 	return results, nil
 }
 
+func (s *FSStore) DeleteSnapshot(_ context.Context, id string) error {
+	baseDir := filepath.Join(s.root, "snapshots")
+	targets, err := listSubdirs(baseDir)
+	if err != nil {
+		return fmt.Errorf("list snapshot dirs: %w", err)
+	}
+	for _, t := range targets {
+		path := filepath.Join(baseDir, t, id+".json")
+		if _, err := os.Stat(path); err == nil {
+			return os.Remove(path)
+		}
+	}
+	return fmt.Errorf("snapshot not found: %s", id)
+}
+
 // --- helpers ---
 
 func writeAtomic(path string, data []byte) error {

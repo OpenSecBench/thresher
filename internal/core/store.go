@@ -21,6 +21,7 @@ type Store interface {
 	GetSnapshot(ctx context.Context, id string) (Snapshot, error)
 	GetLatestSnapshot(ctx context.Context, target string) (Snapshot, error)
 	ListSnapshots(ctx context.Context, q SnapshotQuery) ([]Snapshot, error)
+	DeleteSnapshot(ctx context.Context, id string) error
 }
 
 type ArtifactQuery struct {
