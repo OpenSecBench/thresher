@@ -426,6 +426,9 @@ func (s *FSStore) ListSnapshots(_ context.Context, q core.SnapshotQuery) ([]core
 			if err != nil {
 				continue
 			}
+			if q.Ref != "" && snap.Ref != q.Ref {
+				continue
+			}
 			results = append(results, snap)
 		}
 	}

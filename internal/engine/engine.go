@@ -313,6 +313,16 @@ func (e *Engine) loadPreviousChunkState(ctx context.Context, target core.Target,
 	if e.Store == nil {
 		return nil
 	}
+	if target.Ref != "" {
+		snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{
+			Target: target.Name,
+			Ref:    target.Ref,
+			Limit:  1,
+		})
+		if err == nil && len(snaps) > 0 {
+			return snaps[0].Chunks
+		}
+	}
 	snap, err := e.Store.GetLatestSnapshot(ctx, target.Name)
 	if err != nil {
 		return nil
