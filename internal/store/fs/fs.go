@@ -98,7 +98,8 @@ func (s *FSStore) WriteArtifact(_ context.Context, meta core.Artifact, content i
 	}
 	meta.Hash = hash
 	meta.Size = n
-	meta.Path = filepath.Join(dir, meta.ID+".data")
+	absPath, _ := filepath.Abs(filepath.Join(dir, meta.ID+".data"))
+	meta.Path = absPath
 
 	if meta.CreatedAt.IsZero() {
 		meta.CreatedAt = time.Now().UTC()

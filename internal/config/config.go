@@ -123,9 +123,6 @@ func (c *Config) applyDefaults(configDir string) {
 }
 
 func (c *Config) Validate() error {
-	if len(c.Modules) == 0 {
-		return fmt.Errorf("at least one module is required")
-	}
 	names := make(map[string]bool)
 	for _, m := range c.Modules {
 		if m.Name == "" {

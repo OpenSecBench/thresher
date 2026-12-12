@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -82,10 +83,11 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		}
 	}
 
+	absStoreDir, _ := filepath.Abs(e.Config.Store.Path)
 	opts := &RunOpts{
 		InputArtifacts: myInputArtifacts,
 		AllChanged:     true,
-		ArtifactsDir:   e.Config.Store.Path,
+		ArtifactsDir:   absStoreDir,
 	}
 
 	var combined core.ModuleResult
