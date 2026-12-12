@@ -11,14 +11,15 @@ import (
 )
 
 type Config struct {
-	Target   TargetConfig          `yaml:"target"`
-	Store    StoreConfig           `yaml:"store,omitempty"`
-	Chunking core.ChunkerSpec      `yaml:"chunking,omitempty"`
-	Cache    CacheConfig           `yaml:"cache,omitempty"`
-	Modules  []core.ModuleSpec     `yaml:"modules"`
-	Pipelines []PipelineSpec       `yaml:"pipelines,omitempty"`
-	Hooks    []core.HookSpec       `yaml:"hooks,omitempty"`
-	Defaults DefaultsConfig        `yaml:"defaults,omitempty"`
+	Target    TargetConfig          `yaml:"target"`
+	Targets   []TargetConfig        `yaml:"targets,omitempty"`
+	Store     StoreConfig           `yaml:"store,omitempty"`
+	Chunking  core.ChunkerSpec      `yaml:"chunking,omitempty"`
+	Cache     CacheConfig           `yaml:"cache,omitempty"`
+	Modules   []core.ModuleSpec     `yaml:"modules"`
+	Pipelines []PipelineSpec        `yaml:"pipelines,omitempty"`
+	Hooks     []core.HookSpec       `yaml:"hooks,omitempty"`
+	Defaults  DefaultsConfig        `yaml:"defaults,omitempty"`
 }
 
 type TargetConfig struct {
@@ -104,6 +105,18 @@ func (c *Config) applyDefaults(configDir string) {
 		c.Store.Path = filepath.Join(c.Target.Path, c.Store.Path)
 	}
 
+	for i := range c.Targets {
+		if c.Targets[i].Path != "" && !filepath.IsAbs(c.Targets[i].Path) {
+			c.Targets[i].Path = filepath.Join(configDir, c.Targets[i].Path)
+		}
+		if c.Targets[i].Name == "" && c.Targets[i].Path != "" {
+			absPath, err := filepath.Abs(c.Targets[i].Path)
+			if err == nil {
+				c.Targets[i].Name = filepath.Base(absPath)
+			}
+		}
+	}
+
 	if c.Chunking.Strategy == "" {
 		c.Chunking.Strategy = "whole"
 	}
@@ -175,6 +188,31 @@ func (c *Config) ResolveTarget() core.Target {
 		Remote: c.Target.Remote,
 		Ref:    c.Target.Ref,
 	}
+}
+
+func (c *Config) IsMultiTarget() bool {
+	return len(c.Targets) > 0
+}
+
+func (c *Config) ResolveTargets() []core.Target {
+	if len(c.Targets) == 0 {
+		return []core.Target{c.ResolveTarget()}
+	}
+	var targets []core.Target
+	for _, tc := range c.Targets {
+		kind := core.TargetKind(tc.Kind)
+		if kind == "" {
+			kind = core.TargetDirectory
+		}
+		targets = append(targets, core.Target{
+			Kind:   kind,
+			Name:   tc.Name,
+			Path:   tc.Path,
+			Remote: tc.Remote,
+			Ref:    tc.Ref,
+		})
+	}
+	return targets
 }
 
 func (c *Config) FindModule(name string) *core.ModuleSpec {

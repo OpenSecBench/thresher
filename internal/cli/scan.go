@@ -6,16 +6,18 @@ import (
 	"os"
 
 	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/scanner/internal/engine"
 	"github.com/opensecbench/scanner/internal/format"
 	"github.com/spf13/cobra"
 )
 
 func newScanCmd() *cobra.Command {
 	var (
-		moduleName string
-		force      bool
-		dryRun     bool
-		output     string
+		moduleName  string
+		force       bool
+		dryRun      bool
+		output      string
+		concurrency int
 	)
 
 	cmd := &cobra.Command{
@@ -32,6 +34,18 @@ func newScanCmd() *cobra.Command {
 			eng.DryRun = dryRun
 
 			ctx := context.Background()
+
+			if cfg.IsMultiTarget() {
+				targets := cfg.ResolveTargets()
+				logVerbose("running across %d targets (concurrency: %d)", len(targets), concurrency)
+				repoResults := eng.RunMulti(ctx, targets, concurrency)
+				report := engine.Aggregate(repoResults)
+				fmt.Print(engine.FormatAggregate(report))
+				if report.Failed > 0 {
+					return fmt.Errorf("%d target(s) failed", report.Failed)
+				}
+				return nil
+			}
 
 			if moduleName != "" {
 				logVerbose("running module: %s", moduleName)
@@ -71,6 +85,7 @@ func newScanCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "ignore cache, re-run everything")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would run")
 	cmd.Flags().StringVarP(&output, "output", "o", "text", "output format (text, json)")
+	cmd.Flags().IntVar(&concurrency, "concurrency", 4, "max parallel targets for multi-target scans")
 
 	return cmd
 }

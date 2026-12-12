@@ -61,6 +61,7 @@ func (e *Engine) ForTarget(t core.Target) *Engine {
 		HookBus:  e.HookBus,
 		Force:    e.Force,
 		DryRun:   e.DryRun,
+		LogFunc:  e.LogFunc,
 	}
 }
 
