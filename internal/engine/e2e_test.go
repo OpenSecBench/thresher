@@ -1,0 +1,583 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/opensecbench/scanner/internal/config"
+	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/scanner/internal/store/fs"
+)
+
+func writeModule(t *testing.T, name, script string) string {
+	t.Helper()
+	modDir := t.TempDir()
+	path := filepath.Join(modDir, name+".sh")
+	if err := os.WriteFile(path, []byte("#!/bin/bash\nset -euo pipefail\n"+script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func setupTarget(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		full := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(full), 0755)
+		if err := os.WriteFile(full, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func newTestEngine(t *testing.T, dir string, modules []core.ModuleSpec) *Engine {
+	t.Helper()
+	storeDir := filepath.Join(dir, ".scanner")
+	store := fs.New(storeDir)
+	store.Init(filepath.Base(dir))
+
+	cfg := &config.Config{
+		Modules: modules,
+	}
+	cfg.Target.Path = dir
+	cfg.Target.Name = filepath.Base(dir)
+	cfg.Store.Path = storeDir
+	cfg.Chunking.Strategy = "whole"
+
+	eng := New(cfg, store)
+	eng.Registry = fs.NewFileRegistry(storeDir)
+	return eng
+}
+
+func TestE2E_ChunkCaching(t *testing.T) {
+	dir := setupTarget(t, map[string]string{
+		"auth/login.go":  "package auth",
+		"api/handler.go": "package api",
+	})
+
+	modPath := writeModule(t, "echo", `
+INPUT=$(cat)
+echo "$INPUT" | jq -c '.chunk.files // [] | .[]' | while read -r file; do
+  file=$(echo "$file" | tr -d '"')
+  echo "{\"type\":\"finding\",\"finding\":{\"rule_id\":\"seen\",\"severity\":\"info\",\"title\":\"seen $file\",\"location\":{\"file\":\"$file\",\"start_line\":1}}}"
+done
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "echo",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "chunk",
+	}})
+	eng.Chunker = NewChunker(core.ChunkerSpec{Strategy: "by-directory"})
+	ctx := context.Background()
+
+	// First run: all chunks execute
+	r1, err := eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.Usage.ChunksRun != 2 {
+		t.Errorf("first run: expected 2 chunks run, got %d", r1.Usage.ChunksRun)
+	}
+	if r1.Usage.ChunksSkipped != 0 {
+		t.Errorf("first run: expected 0 chunks skipped, got %d", r1.Usage.ChunksSkipped)
+	}
+
+	// Second run: all cached
+	r2, err := eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r2.Usage.ChunksSkipped != 2 {
+		t.Errorf("second run: expected 2 chunks skipped, got %d", r2.Usage.ChunksSkipped)
+	}
+	if r2.Usage.ChunksRun != 0 {
+		t.Errorf("second run: expected 0 chunks run, got %d", r2.Usage.ChunksRun)
+	}
+	if len(r2.Findings) != len(r1.Findings) {
+		t.Errorf("expected same findings count after cache hit, got %d vs %d", len(r2.Findings), len(r1.Findings))
+	}
+
+	// Modify one file, third run: one chunk re-runs
+	os.WriteFile(filepath.Join(dir, "auth/login.go"), []byte("package auth // changed"), 0644)
+	r3, err := eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r3.Usage.ChunksRun != 1 {
+		t.Errorf("third run: expected 1 chunk run, got %d", r3.Usage.ChunksRun)
+	}
+	if r3.Usage.ChunksSkipped != 1 {
+		t.Errorf("third run: expected 1 chunk skipped, got %d", r3.Usage.ChunksSkipped)
+	}
+}
+
+func TestE2E_ChunkCaching_ByteTracking(t *testing.T) {
+	dir := setupTarget(t, map[string]string{
+		"a.go": "package a",
+		"b.go": "package b // longer content here",
+	})
+
+	modPath := writeModule(t, "noop", `cat > /dev/null`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "noop",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "chunk",
+	}})
+	ctx := context.Background()
+
+	r1, err := eng.RunModule(ctx, "noop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.Usage.BytesIn == 0 {
+		t.Error("expected non-zero BytesIn on first run")
+	}
+	totalBytes := r1.Usage.BytesIn
+
+	r2, err := eng.RunModule(ctx, "noop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r2.Usage.BytesSkipped != totalBytes {
+		t.Errorf("expected %d bytes skipped on cached run, got %d", totalBytes, r2.Usage.BytesSkipped)
+	}
+	if r2.Usage.BytesIn != 0 {
+		t.Errorf("expected 0 bytes in on cached run, got %d", r2.Usage.BytesIn)
+	}
+}
+
+func TestE2E_Pipeline_ArtifactPassing(t *testing.T) {
+	dir := setupTarget(t, map[string]string{
+		"main.go": "package main",
+	})
+
+	genPath := writeModule(t, "gen", `
+echo '{"type":"artifact","artifact":{"kind":"json","inline":true,"content":"{\"generated\":true}"}}'
+`)
+
+	checkPath := writeModule(t, "check", `
+INPUT=$(cat)
+NUM=$(echo "$INPUT" | jq '.input_artifacts | length')
+if [ "$NUM" -eq 0 ]; then
+  echo '{"type":"finding","finding":{"rule_id":"no-input","severity":"high","title":"No input artifacts"}}'
+  exit 1
+fi
+echo '{"type":"finding","finding":{"rule_id":"got-input","severity":"info","title":"Received input artifacts"}}'
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{
+		{Name: "gen", Command: genPath, Timeout: 10 * time.Second, Scope: "target"},
+		{Name: "check", Command: checkPath, Timeout: 10 * time.Second, Scope: "target", Inputs: []string{"gen"}},
+	})
+	ctx := context.Background()
+
+	results, err := eng.RunAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(results))
+	}
+
+	genResult := results[0]
+	if genResult.ModuleName != "gen" {
+		t.Errorf("expected first module to be gen, got %s", genResult.ModuleName)
+	}
+	if len(genResult.Artifacts) != 1 {
+		t.Errorf("expected gen to produce 1 artifact, got %d", len(genResult.Artifacts))
+	}
+
+	checkResult := results[1]
+	if checkResult.ModuleName != "check" {
+		t.Errorf("expected second module to be check, got %s", checkResult.ModuleName)
+	}
+	if checkResult.Status != core.StatusSuccess {
+		t.Errorf("check module should have succeeded (got input), got %s: %s", checkResult.Status, checkResult.Error)
+	}
+	if len(checkResult.Findings) != 1 || checkResult.Findings[0].RuleID != "got-input" {
+		t.Errorf("expected 'got-input' finding, got %v", checkResult.Findings)
+	}
+}
+
+func TestE2E_UsageMessageParsing(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	modPath := writeModule(t, "llm-sim", `
+echo '{"type":"usage","usage":{"input_tokens":1500,"output_tokens":300,"total_tokens":1800,"cost":0.005,"model":"test-model"}}'
+echo '{"type":"usage","usage":{"input_tokens":500,"output_tokens":100,"total_tokens":600,"cost":0.002}}'
+echo '{"type":"finding","finding":{"rule_id":"test","severity":"info","title":"test"}}'
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "llm-sim",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "target",
+	}})
+
+	result, err := eng.RunModule(context.Background(), "llm-sim")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Usage.InputTokens != 2000 {
+		t.Errorf("expected 2000 input tokens, got %d", result.Usage.InputTokens)
+	}
+	if result.Usage.OutputTokens != 400 {
+		t.Errorf("expected 400 output tokens, got %d", result.Usage.OutputTokens)
+	}
+	if result.Usage.TotalTokens != 2400 {
+		t.Errorf("expected 2400 total tokens, got %d", result.Usage.TotalTokens)
+	}
+	if result.Usage.Cost != 0.007 {
+		t.Errorf("expected cost 0.007, got %f", result.Usage.Cost)
+	}
+	if result.Usage.Model != "test-model" {
+		t.Errorf("expected model test-model, got %s", result.Usage.Model)
+	}
+}
+
+func TestE2E_FindingReconciliation(t *testing.T) {
+	dir := setupTarget(t, map[string]string{
+		"auth/login.go":  "package auth",
+		"api/handler.go": "package api",
+	})
+
+	modPath := writeModule(t, "echo", `
+INPUT=$(cat)
+echo "$INPUT" | jq -c '.chunk.files // [] | .[]' | while read -r file; do
+  file=$(echo "$file" | tr -d '"')
+  echo "{\"type\":\"finding\",\"finding\":{\"rule_id\":\"seen\",\"severity\":\"info\",\"title\":\"seen $file\",\"location\":{\"file\":\"$file\",\"start_line\":1}}}"
+done
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "echo",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "chunk",
+	}})
+	eng.Chunker = NewChunker(core.ChunkerSpec{Strategy: "by-directory"})
+	ctx := context.Background()
+
+	// First run: by-directory produces 2 chunks (auth, api), each with 1 file → 2 findings
+	_, err := eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	allFindings, _ := eng.Store.ListFindings(ctx, core.FindingQuery{Source: "echo"})
+	openCount := 0
+	for _, f := range allFindings {
+		if f.Status == core.FindingOpen {
+			openCount++
+		}
+	}
+	if openCount != 2 {
+		t.Fatalf("expected 2 open findings after first run, got %d", openCount)
+	}
+
+	// Delete auth directory (remove a chunk)
+	os.RemoveAll(filepath.Join(dir, "auth"))
+
+	// Second run: auth chunk is gone, its findings should be reconciled to fixed
+	_, err = eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	allFindings, _ = eng.Store.ListFindings(ctx, core.FindingQuery{Source: "echo"})
+	open, fixed := 0, 0
+	for _, f := range allFindings {
+		switch f.Status {
+		case core.FindingOpen:
+			open++
+		case core.FindingFixed:
+			fixed++
+		}
+	}
+	if open != 1 {
+		t.Errorf("expected 1 open finding after removing auth chunk, got %d", open)
+	}
+	if fixed != 1 {
+		t.Errorf("expected 1 fixed finding after removing auth chunk, got %d", fixed)
+	}
+}
+
+func TestE2E_CoarseCache(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	modPath := writeModule(t, "simple", `
+echo '{"type":"finding","finding":{"rule_id":"r1","severity":"info","title":"found"}}'
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "simple",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "target",
+	}})
+	ctx := context.Background()
+
+	r1, err := eng.RunModule(ctx, "simple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.Status != core.StatusSuccess {
+		t.Fatalf("expected success, got %s", r1.Status)
+	}
+
+	// Second run: coarse cache should skip
+	r2, err := eng.RunModule(ctx, "simple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r2.Status != core.StatusSkipped {
+		t.Errorf("expected skipped on cache hit, got %s", r2.Status)
+	}
+
+	// Modify file, third run should re-execute
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main // v2"), 0644)
+	r3, err := eng.RunModule(ctx, "simple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r3.Status != core.StatusSuccess {
+		t.Errorf("expected success after file change, got %s", r3.Status)
+	}
+}
+
+func TestE2E_Import_SARIF(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	sarif := `{
+  "version": "2.1.0",
+  "runs": [{
+    "tool": {"driver": {"name": "test-tool", "rules": [
+      {"id": "rule-1", "shortDescription": {"text": "Test rule"}, "defaultConfiguration": {"level": "error"}}
+    ]}},
+    "results": [{
+      "ruleId": "rule-1",
+      "level": "error",
+      "message": {"text": "Bad thing found"},
+      "locations": [{"physicalLocation": {"artifactLocation": {"uri": "main.go"}, "region": {"startLine": 5}}}]
+    }]
+  }]
+}`
+	sarifPath := filepath.Join(dir, "results.sarif")
+	os.WriteFile(sarifPath, []byte(sarif), 0644)
+
+	eng := newTestEngine(t, dir, nil)
+	ctx := context.Background()
+
+	artifacts, findings, err := eng.Import(ctx, []string{sarifPath}, "test-tool", "sarif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(artifacts) != 1 {
+		t.Errorf("expected 1 artifact, got %d", len(artifacts))
+	}
+	if len(findings) != 1 {
+		t.Fatalf("expected 1 finding, got %d", len(findings))
+	}
+	if findings[0].RuleID != "rule-1" {
+		t.Errorf("expected rule-1, got %s", findings[0].RuleID)
+	}
+	if findings[0].Severity != core.SeverityHigh {
+		t.Errorf("expected high severity, got %s", findings[0].Severity)
+	}
+}
+
+func TestE2E_MultiTarget(t *testing.T) {
+	base := t.TempDir()
+
+	for _, name := range []string{"repo-a", "repo-b", "repo-c"} {
+		os.MkdirAll(filepath.Join(base, name), 0755)
+		os.WriteFile(filepath.Join(base, name, "main.go"), []byte("package "+name), 0644)
+	}
+
+	modPath := writeModule(t, "echo", `
+INPUT=$(cat)
+echo "$INPUT" | jq -c '.chunk.files // [] | .[]' | while read -r file; do
+  file=$(echo "$file" | tr -d '"')
+  echo "{\"type\":\"finding\",\"finding\":{\"rule_id\":\"seen\",\"severity\":\"info\",\"title\":\"seen $file\",\"location\":{\"file\":\"$file\",\"start_line\":1}}}"
+done
+`)
+
+	storeDir := filepath.Join(base, ".scanner")
+	store := fs.New(storeDir)
+
+	cfg := &config.Config{
+		Modules: []core.ModuleSpec{{
+			Name:    "echo",
+			Command: modPath,
+			Timeout: 10 * time.Second,
+			Scope:   "chunk",
+		}},
+	}
+	cfg.Target.Path = base
+	cfg.Target.Name = "multi"
+	cfg.Store.Path = storeDir
+	cfg.Chunking.Strategy = "whole"
+
+	eng := New(cfg, store)
+
+	targets := []core.Target{
+		{Kind: core.TargetDirectory, Name: "repo-a", Path: filepath.Join(base, "repo-a")},
+		{Kind: core.TargetDirectory, Name: "repo-b", Path: filepath.Join(base, "repo-b")},
+		{Kind: core.TargetDirectory, Name: "repo-c", Path: filepath.Join(base, "repo-c")},
+	}
+
+	results := eng.RunMulti(context.Background(), targets, 2)
+	if len(results) != 3 {
+		t.Fatalf("expected 3 results, got %d", len(results))
+	}
+
+	report := Aggregate(results)
+	if report.TotalTargets != 3 {
+		t.Errorf("expected 3 total targets, got %d", report.TotalTargets)
+	}
+	if report.Succeeded != 3 {
+		t.Errorf("expected 3 succeeded, got %d", report.Succeeded)
+	}
+	if report.TotalFindings != 3 {
+		t.Errorf("expected 3 total findings (1 per repo), got %d", report.TotalFindings)
+	}
+}
+
+func TestE2E_MultiTarget_PartialFailure(t *testing.T) {
+	base := t.TempDir()
+
+	os.MkdirAll(filepath.Join(base, "repo-ok"), 0755)
+	os.WriteFile(filepath.Join(base, "repo-ok", "main.go"), []byte("package ok"), 0644)
+
+	modPath := writeModule(t, "echo", `cat > /dev/null`)
+
+	storeDir := filepath.Join(base, ".scanner")
+	store := fs.New(storeDir)
+
+	cfg := &config.Config{
+		Modules: []core.ModuleSpec{{
+			Name:    "echo",
+			Command: modPath,
+			Timeout: 10 * time.Second,
+			Scope:   "chunk",
+		}},
+	}
+	cfg.Target.Path = base
+	cfg.Target.Name = "multi"
+	cfg.Store.Path = storeDir
+	cfg.Chunking.Strategy = "whole"
+
+	eng := New(cfg, store)
+
+	targets := []core.Target{
+		{Kind: core.TargetDirectory, Name: "repo-ok", Path: filepath.Join(base, "repo-ok")},
+		{Kind: core.TargetDirectory, Name: "repo-missing", Path: filepath.Join(base, "does-not-exist")},
+	}
+
+	results := eng.RunMulti(context.Background(), targets, 2)
+	report := Aggregate(results)
+
+	if report.Succeeded != 1 {
+		t.Errorf("expected 1 succeeded, got %d", report.Succeeded)
+	}
+	if report.Failed != 1 {
+		t.Errorf("expected 1 failed, got %d", report.Failed)
+	}
+}
+
+func TestE2E_GC_SnapshotRetention(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	modPath := writeModule(t, "simple", `
+echo '{"type":"finding","finding":{"rule_id":"r1","severity":"info","title":"found"}}'
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "simple",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "chunk",
+	}})
+	eng.Force = true
+	ctx := context.Background()
+
+	for i := 0; i < 5; i++ {
+		os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main // v"+string(rune('0'+i))), 0644)
+		_, err := eng.RunModule(ctx, "simple")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	snaps, _ := eng.Store.ListSnapshots(ctx, core.SnapshotQuery{Target: filepath.Base(dir)})
+	if len(snaps) != 5 {
+		t.Fatalf("expected 5 snapshots, got %d", len(snaps))
+	}
+
+	// Delete oldest 3 (keep 2)
+	for i := 2; i < 5; i++ {
+		eng.Store.DeleteSnapshot(ctx, snaps[i].ID)
+	}
+
+	remaining, _ := eng.Store.ListSnapshots(ctx, core.SnapshotQuery{Target: filepath.Base(dir)})
+	if len(remaining) != 2 {
+		t.Errorf("expected 2 snapshots after GC, got %d", len(remaining))
+	}
+}
+
+func TestE2E_Manifest(t *testing.T) {
+	dir := setupTarget(t, map[string]string{
+		"a.go": "package a",
+		"b.go": "package b",
+	})
+
+	modPath := writeModule(t, "simple", `
+echo '{"type":"finding","finding":{"rule_id":"r1","severity":"high","title":"found"}}'
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "simple",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "chunk",
+	}})
+	ctx := context.Background()
+
+	_, err := eng.RunModule(ctx, "simple")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := eng.Store.GetLatestSnapshot(ctx, filepath.Base(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.ID == "" {
+		t.Fatal("expected non-empty snapshot ID")
+	}
+	if !snap.Complete {
+		t.Error("expected snapshot to be complete")
+	}
+	if len(snap.Chunks) != 1 {
+		t.Errorf("expected 1 chunk in snapshot, got %d", len(snap.Chunks))
+	}
+
+	// Verify snapshot serializes properly
+	data, _ := json.Marshal(snap)
+	if !strings.Contains(string(data), "byte_size") {
+		t.Error("expected byte_size in serialized snapshot")
+	}
+}
