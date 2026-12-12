@@ -30,6 +30,7 @@ func newRootCmd() *cobra.Command {
 	cmd.AddCommand(newSnapshotsCmd())
 	cmd.AddCommand(newManifestCmd())
 	cmd.AddCommand(newImportCmd())
+	cmd.AddCommand(newExportCmd())
 	cmd.AddCommand(newConfigCmd())
 	cmd.AddCommand(newGCCmd())
 	cmd.AddCommand(newChunksCmd())

@@ -399,6 +399,64 @@ func TestE2E_Import_SARIF(t *testing.T) {
 	}
 }
 
+func TestE2E_Import_JSON_Array(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	jsonData := `[
+  {"rule_id":"sql-inj","severity":"high","title":"SQL injection","location":{"file":"db.go","start_line":10}},
+  {"rule_id":"xss","severity":"medium","title":"XSS vulnerability","location":{"file":"web.go","start_line":25}}
+]`
+	jsonPath := filepath.Join(dir, "findings.json")
+	os.WriteFile(jsonPath, []byte(jsonData), 0644)
+
+	eng := newTestEngine(t, dir, nil)
+	ctx := context.Background()
+
+	artifacts, findings, err := eng.Import(ctx, []string{jsonPath}, "external-tool", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(artifacts) != 1 {
+		t.Errorf("expected 1 artifact, got %d", len(artifacts))
+	}
+	if len(findings) != 2 {
+		t.Fatalf("expected 2 findings, got %d", len(findings))
+	}
+	if findings[0].RuleID != "sql-inj" {
+		t.Errorf("expected sql-inj, got %s", findings[0].RuleID)
+	}
+	if findings[1].Severity != core.SeverityMedium {
+		t.Errorf("expected medium severity, got %s", findings[1].Severity)
+	}
+}
+
+func TestE2E_Import_JSON_Wrapped(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	jsonData := `{"findings":[
+  {"rule_id":"leak","severity":"critical","title":"Secret leak","location":{"file":"config.go","start_line":3}}
+]}`
+	jsonPath := filepath.Join(dir, "report.json")
+	os.WriteFile(jsonPath, []byte(jsonData), 0644)
+
+	eng := newTestEngine(t, dir, nil)
+	ctx := context.Background()
+
+	_, findings, err := eng.Import(ctx, []string{jsonPath}, "secret-scanner", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("expected 1 finding, got %d", len(findings))
+	}
+	if findings[0].RuleID != "leak" {
+		t.Errorf("expected leak, got %s", findings[0].RuleID)
+	}
+	if findings[0].Severity != core.SeverityCritical {
+		t.Errorf("expected critical, got %s", findings[0].Severity)
+	}
+}
+
 func TestE2E_MultiTarget(t *testing.T) {
 	base := t.TempDir()
 

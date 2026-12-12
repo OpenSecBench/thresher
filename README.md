@@ -224,22 +224,33 @@ Modules marked `sensitivity: high` have their event data redacted in hook payloa
 | `scanner events` | List recorded events |
 | `scanner chunks` | Show how the target decomposes into chunks |
 | `scanner import` | Import external results (SARIF, JSON) |
+| `scanner export` | Export findings to a file (`-o file.json\|.sarif\|.csv`) |
 | `scanner gc` | Clean up old snapshots (`--keep`, `--dry-run`) |
 | `scanner config show` | Print resolved configuration |
 | `scanner config validate` | Validate configuration |
 | `scanner status` | Show target and store status |
 | `scanner completion` | Generate shell completions (bash, zsh, fish) |
 
-## Importing External Results
+## Import and Export
 
-Import SARIF or JSON results from other tools:
+**Import** findings from external tools (SARIF or JSON):
 
 ```bash
 scanner import --source semgrep --kind sarif results.sarif
 scanner import --source custom-tool --kind json findings.json
 ```
 
-Imported findings are stored alongside module-generated findings and appear in `scanner findings`.
+JSON import accepts a bare array of findings or `{"findings": [...]}`. Both SARIF and JSON imports extract findings into the store; other formats are stored as artifacts only.
+
+**Export** findings to a file (format auto-detected from extension):
+
+```bash
+scanner export -o findings.json                    # JSON
+scanner export -o results.sarif                    # SARIF 2.1.0
+scanner export -o report.csv                       # CSV
+scanner export -o findings.json --severity high    # filtered
+scanner export -o findings.json --status all       # include fixed
+```
 
 ## Development
 
