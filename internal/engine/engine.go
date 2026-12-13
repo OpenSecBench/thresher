@@ -129,8 +129,8 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		mergeResult(&combined, result)
 	}
 
-	if spec.Scope == "chunk" && e.Store != nil {
-		e.reconcileFindings(ctx, target, moduleName, chunks, &combined)
+	if e.Store != nil {
+		e.reconcileFindings(ctx, target, moduleName, spec.Scope == "chunk", chunks, &combined)
 	}
 
 	snap := e.buildSnapshot(target, chunks, moduleName, &combined)
@@ -445,7 +445,7 @@ func (e *Engine) loadPreviousChunkState(ctx context.Context, target core.Target,
 	return nil
 }
 
-func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, moduleName string, chunks []core.Chunk, combined *core.ModuleResult) {
+func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, moduleName string, chunkScoped bool, chunks []core.Chunk, combined *core.ModuleResult) {
 	currentChunks := make(map[string]bool, len(chunks))
 	for _, ch := range chunks {
 		currentChunks[ch.Name] = true
@@ -462,15 +462,21 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 		if f.Status != core.FindingOpen && f.Status != core.FindingAbsent {
 			continue
 		}
-		chunk, hasChunk := f.Metadata["chunk"].(string)
-		if !hasChunk {
-			continue
-		}
 		gone := false
-		if !currentChunks[chunk] {
-			gone = true
-		} else if !currentFindingIDs[f.ID] {
-			gone = true
+		if chunkScoped {
+			chunk, hasChunk := f.Metadata["chunk"].(string)
+			if !hasChunk {
+				continue
+			}
+			if !currentChunks[chunk] {
+				gone = true
+			} else if !currentFindingIDs[f.ID] {
+				gone = true
+			}
+		} else {
+			if !currentFindingIDs[f.ID] {
+				gone = true
+			}
 		}
 		if gone {
 			f.Status = core.FindingFixed

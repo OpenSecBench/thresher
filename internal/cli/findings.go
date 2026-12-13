@@ -63,7 +63,7 @@ func newFindingsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&severity, "severity", "", "filter by severity (critical, high, medium, low, info)")
 	cmd.Flags().StringVar(&module, "module", "", "filter by source module")
-	cmd.Flags().StringVar(&status, "status", "open", "filter by status (open, fixed, suppressed, all)")
+	cmd.Flags().StringVar(&status, "status", "open", "filter by status (open, fixed, absent, suppressed, all)")
 	cmd.Flags().StringVarP(&formatStr, "format", "f", "text", "output format (text, json, csv, sarif)")
 
 	cmd.AddCommand(newSuppressCmd())

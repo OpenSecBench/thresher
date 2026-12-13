@@ -109,7 +109,7 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 		for i := range findings {
 			findings[i].LastSeen = now
 			findings[i].Status = core.FindingOpen
-			if findings[i].Source == "" {
+			if source != "" || findings[i].Source == "" {
 				findings[i].Source = fileSource
 			}
 			if findings[i].ID == "" {
