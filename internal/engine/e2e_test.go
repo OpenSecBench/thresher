@@ -383,21 +383,21 @@ func TestE2E_Import_SARIF(t *testing.T) {
 	eng := newTestEngine(t, dir, nil)
 	ctx := context.Background()
 
-	artifacts, findings, err := eng.Import(ctx, []string{sarifPath}, "test-tool", "sarif")
+	result, err := eng.Import(ctx, []string{sarifPath}, "test-tool", "sarif")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(artifacts) != 1 {
-		t.Errorf("expected 1 artifact, got %d", len(artifacts))
+	if len(result.Artifacts) != 1 {
+		t.Errorf("expected 1 artifact, got %d", len(result.Artifacts))
 	}
-	if len(findings) != 1 {
-		t.Fatalf("expected 1 finding, got %d", len(findings))
+	if len(result.Findings) != 1 {
+		t.Fatalf("expected 1 finding, got %d", len(result.Findings))
 	}
-	if findings[0].RuleID != "rule-1" {
-		t.Errorf("expected rule-1, got %s", findings[0].RuleID)
+	if result.Findings[0].RuleID != "rule-1" {
+		t.Errorf("expected rule-1, got %s", result.Findings[0].RuleID)
 	}
-	if findings[0].Severity != core.SeverityHigh {
-		t.Errorf("expected high severity, got %s", findings[0].Severity)
+	if result.Findings[0].Severity != core.SeverityHigh {
+		t.Errorf("expected high severity, got %s", result.Findings[0].Severity)
 	}
 }
 
@@ -414,21 +414,21 @@ func TestE2E_Import_JSON_Array(t *testing.T) {
 	eng := newTestEngine(t, dir, nil)
 	ctx := context.Background()
 
-	artifacts, findings, err := eng.Import(ctx, []string{jsonPath}, "external-tool", "json")
+	result, err := eng.Import(ctx, []string{jsonPath}, "external-tool", "json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(artifacts) != 1 {
-		t.Errorf("expected 1 artifact, got %d", len(artifacts))
+	if len(result.Artifacts) != 1 {
+		t.Errorf("expected 1 artifact, got %d", len(result.Artifacts))
 	}
-	if len(findings) != 2 {
-		t.Fatalf("expected 2 findings, got %d", len(findings))
+	if len(result.Findings) != 2 {
+		t.Fatalf("expected 2 findings, got %d", len(result.Findings))
 	}
-	if findings[0].RuleID != "sql-inj" {
-		t.Errorf("expected sql-inj, got %s", findings[0].RuleID)
+	if result.Findings[0].RuleID != "sql-inj" {
+		t.Errorf("expected sql-inj, got %s", result.Findings[0].RuleID)
 	}
-	if findings[1].Severity != core.SeverityMedium {
-		t.Errorf("expected medium severity, got %s", findings[1].Severity)
+	if result.Findings[1].Severity != core.SeverityMedium {
+		t.Errorf("expected medium severity, got %s", result.Findings[1].Severity)
 	}
 }
 
@@ -444,18 +444,85 @@ func TestE2E_Import_JSON_Wrapped(t *testing.T) {
 	eng := newTestEngine(t, dir, nil)
 	ctx := context.Background()
 
-	_, findings, err := eng.Import(ctx, []string{jsonPath}, "secret-scanner", "json")
+	result, err := eng.Import(ctx, []string{jsonPath}, "secret-scanner", "json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(findings) != 1 {
-		t.Fatalf("expected 1 finding, got %d", len(findings))
+	if len(result.Findings) != 1 {
+		t.Fatalf("expected 1 finding, got %d", len(result.Findings))
 	}
-	if findings[0].RuleID != "leak" {
-		t.Errorf("expected leak, got %s", findings[0].RuleID)
+	if result.Findings[0].RuleID != "leak" {
+		t.Errorf("expected leak, got %s", result.Findings[0].RuleID)
 	}
-	if findings[0].Severity != core.SeverityCritical {
-		t.Errorf("expected critical, got %s", findings[0].Severity)
+	if result.Findings[0].Severity != core.SeverityCritical {
+		t.Errorf("expected critical, got %s", result.Findings[0].Severity)
+	}
+}
+
+func TestE2E_Import_Continuous(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	v1 := `[
+  {"rule_id":"sql-inj","severity":"high","title":"SQL injection","location":{"file":"db.go","start_line":10}},
+  {"rule_id":"xss","severity":"medium","title":"XSS vulnerability","location":{"file":"web.go","start_line":25}}
+]`
+	jsonPath := filepath.Join(dir, "findings.json")
+	os.WriteFile(jsonPath, []byte(v1), 0644)
+
+	eng := newTestEngine(t, dir, nil)
+	ctx := context.Background()
+
+	r1, err := eng.Import(ctx, []string{jsonPath}, "sast-tool", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.NewFindings != 2 {
+		t.Errorf("first import: expected 2 new findings, got %d", r1.NewFindings)
+	}
+	if r1.FixedFindings != 0 {
+		t.Errorf("first import: expected 0 fixed, got %d", r1.FixedFindings)
+	}
+	origFirstSeen := r1.Findings[0].FirstSeen
+
+	time.Sleep(10 * time.Millisecond)
+
+	r2, err := eng.Import(ctx, []string{jsonPath}, "sast-tool", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r2.Unchanged {
+		t.Errorf("re-import of same file should be unchanged (new=%d, fixed=%d)", r2.NewFindings, r2.FixedFindings)
+	}
+	if !r2.Findings[0].FirstSeen.Equal(origFirstSeen) {
+		t.Errorf("FirstSeen should be preserved: got %v, want %v", r2.Findings[0].FirstSeen, origFirstSeen)
+	}
+
+	v2 := `[
+  {"rule_id":"sql-inj","severity":"high","title":"SQL injection","location":{"file":"db.go","start_line":10}},
+  {"rule_id":"ssrf","severity":"high","title":"SSRF","location":{"file":"fetch.go","start_line":5}}
+]`
+	os.WriteFile(jsonPath, []byte(v2), 0644)
+
+	r3, err := eng.Import(ctx, []string{jsonPath}, "sast-tool", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r3.NewFindings != 1 {
+		t.Errorf("updated import: expected 1 new finding (ssrf), got %d", r3.NewFindings)
+	}
+	if r3.FixedFindings != 1 {
+		t.Errorf("updated import: expected 1 fixed finding (xss), got %d", r3.FixedFindings)
+	}
+	if !r3.Findings[0].FirstSeen.Equal(origFirstSeen) {
+		t.Errorf("sql-inj FirstSeen should still be preserved")
+	}
+
+	stored, _ := eng.Store.ListFindings(ctx, core.FindingQuery{Source: "sast-tool", Status: core.FindingFixed})
+	if len(stored) != 1 {
+		t.Fatalf("expected 1 fixed finding in store, got %d", len(stored))
+	}
+	if stored[0].RuleID != "xss" {
+		t.Errorf("expected xss to be fixed, got %s", stored[0].RuleID)
 	}
 }
 

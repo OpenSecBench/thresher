@@ -26,18 +26,25 @@ func newImportCmd() *cobra.Command {
 			eng := newEngine(cfg)
 			ctx := context.Background()
 
-			artifacts, findings, err := eng.Import(ctx, args, source, kind)
+			result, err := eng.Import(ctx, args, source, kind)
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Imported %d artifact(s)", len(artifacts))
-			if len(findings) > 0 {
-				fmt.Printf(", %d finding(s)", len(findings))
+			if result.Unchanged {
+				fmt.Println("No changes detected")
+				return nil
 			}
-			fmt.Println()
 
-			for _, a := range artifacts {
+			fmt.Printf("Imported %d artifact(s), %d finding(s)\n", len(result.Artifacts), len(result.Findings))
+			if result.NewFindings > 0 {
+				fmt.Printf("  new:   %d\n", result.NewFindings)
+			}
+			if result.FixedFindings > 0 {
+				fmt.Printf("  fixed: %d\n", result.FixedFindings)
+			}
+
+			for _, a := range result.Artifacts {
 				id := a.ID
 				if len(id) > 12 {
 					id = id[:12]

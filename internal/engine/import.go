@@ -13,17 +13,24 @@ import (
 	"github.com/opensecbench/scanner/internal/format"
 )
 
-func (e *Engine) Import(ctx context.Context, filePaths []string, source string, kind string) ([]core.Artifact, []core.Finding, error) {
-	var allArtifacts []core.Artifact
-	var allFindings []core.Finding
+type ImportResult struct {
+	Artifacts       []core.Artifact
+	Findings        []core.Finding
+	NewFindings     int
+	FixedFindings   int
+	Unchanged       bool
+	SkippedArtifact bool
+}
 
+func (e *Engine) Import(ctx context.Context, filePaths []string, source string, kind string) (*ImportResult, error) {
+	result := &ImportResult{}
 	target := e.Config.ResolveTarget()
 	now := time.Now()
 
 	for _, fp := range filePaths {
 		absPath, err := filepath.Abs(fp)
 		if err != nil {
-			return nil, nil, fmt.Errorf("resolve path %s: %w", fp, err)
+			return nil, fmt.Errorf("resolve path %s: %w", fp, err)
 		}
 
 		fileSource := source
@@ -38,7 +45,7 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 
 		f, err := os.Open(absPath)
 		if err != nil {
-			return nil, nil, fmt.Errorf("open %s: %w", fp, err)
+			return nil, fmt.Errorf("open %s: %w", fp, err)
 		}
 
 		art := core.Artifact{
@@ -56,26 +63,33 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 		stored, err := e.Store.WriteArtifact(ctx, art, f)
 		f.Close()
 		if err != nil {
-			return nil, nil, fmt.Errorf("store artifact %s: %w", fp, err)
+			return nil, fmt.Errorf("store artifact %s: %w", fp, err)
 		}
-		allArtifacts = append(allArtifacts, stored)
+
+		existing, err := e.Store.GetArtifact(ctx, stored.Hash)
+		if err == nil && existing.Hash == stored.Hash && existing.CreatedAt.Before(now) {
+			result.SkippedArtifact = true
+			result.Artifacts = append(result.Artifacts, existing)
+		} else {
+			result.Artifacts = append(result.Artifacts, stored)
+		}
 
 		var findings []core.Finding
 		switch fileKind {
 		case "sarif":
 			sf, err := os.Open(absPath)
 			if err != nil {
-				return nil, nil, fmt.Errorf("reopen %s for parse: %w", fp, err)
+				return nil, fmt.Errorf("reopen %s for parse: %w", fp, err)
 			}
 			findings, err = format.ParseSARIF(sf)
 			sf.Close()
 			if err != nil {
-				return nil, nil, fmt.Errorf("parse SARIF %s: %w", fp, err)
+				return nil, fmt.Errorf("parse SARIF %s: %w", fp, err)
 			}
 		case "json":
 			jf, err := os.Open(absPath)
 			if err != nil {
-				return nil, nil, fmt.Errorf("reopen %s for parse: %w", fp, err)
+				return nil, fmt.Errorf("reopen %s for parse: %w", fp, err)
 			}
 			findings, err = format.ParseJSONFindings(jf)
 			jf.Close()
@@ -83,8 +97,16 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 				findings = nil
 			}
 		}
+
+		existingFindings := make(map[string]core.Finding)
+		if stored, err := e.Store.ListFindings(ctx, core.FindingQuery{Source: fileSource}); err == nil {
+			for _, sf := range stored {
+				existingFindings[sf.ID] = sf
+			}
+		}
+
+		currentFindingIDs := make(map[string]bool)
 		for i := range findings {
-			findings[i].FirstSeen = now
 			findings[i].LastSeen = now
 			findings[i].Status = core.FindingOpen
 			if findings[i].Source == "" {
@@ -93,29 +115,82 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 			if findings[i].ID == "" {
 				findings[i].ID = importFindingID(findings[i], target.Name)
 			}
+			currentFindingIDs[findings[i].ID] = true
+
+			if existing, ok := existingFindings[findings[i].ID]; ok {
+				findings[i].FirstSeen = existing.FirstSeen
+			} else {
+				findings[i].FirstSeen = now
+				result.NewFindings++
+				e.fireHook(ctx, core.Event{
+					ID:        eventID(target.Name, "finding.new"),
+					Kind:      core.EventFindingNew,
+					Target:    target.Name,
+					Ref:       target.Ref,
+					Module:    fileSource,
+					Timestamp: now,
+					Data: map[string]any{
+						"finding_id": findings[i].ID,
+						"severity":   string(findings[i].Severity),
+						"title":      findings[i].Title,
+					},
+				})
+			}
+
 			if err := e.Store.WriteFinding(ctx, findings[i]); err != nil {
-				return nil, nil, fmt.Errorf("write finding from %s: %w", fp, err)
+				return nil, fmt.Errorf("write finding from %s: %w", fp, err)
 			}
 		}
-		allFindings = append(allFindings, findings...)
+		result.Findings = append(result.Findings, findings...)
 
+		for _, ef := range existingFindings {
+			if ef.Status != core.FindingOpen {
+				continue
+			}
+			if !currentFindingIDs[ef.ID] {
+				ef.Status = core.FindingFixed
+				ef.LastSeen = now
+				if err := e.Store.WriteFinding(ctx, ef); err != nil {
+					return nil, fmt.Errorf("mark finding fixed: %w", err)
+				}
+				result.FixedFindings++
+				e.fireHook(ctx, core.Event{
+					ID:        eventID(target.Name, "finding.fixed"),
+					Kind:      core.EventFindingFixed,
+					Target:    target.Name,
+					Ref:       target.Ref,
+					Module:    fileSource,
+					Timestamp: now,
+					Data: map[string]any{
+						"finding_id": ef.ID,
+						"severity":   string(ef.Severity),
+						"title":      ef.Title,
+						"rule_id":    ef.RuleID,
+					},
+				})
+			}
+		}
+	}
+
+	result.Unchanged = result.NewFindings == 0 && result.FixedFindings == 0
+
+	if !result.Unchanged {
 		e.Store.WriteEvent(ctx, core.Event{
 			ID:        eventID(target.Name, "import"),
 			Kind:      core.EventImport,
 			Target:    target.Name,
 			Ref:       target.Ref,
-			Module:    fileSource,
 			Timestamp: now,
 			Data: map[string]any{
-				"file":     fp,
-				"kind":     fileKind,
-				"artifact": stored.ID,
-				"findings": len(allFindings),
+				"artifacts":      len(result.Artifacts),
+				"findings":       len(result.Findings),
+				"new_findings":   result.NewFindings,
+				"fixed_findings": result.FixedFindings,
 			},
 		})
 	}
 
-	return allArtifacts, allFindings, nil
+	return result, nil
 }
 
 func detectKind(path string) string {
