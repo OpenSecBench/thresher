@@ -1,6 +1,10 @@
 # Scanner
 
-A modular analysis runner for code repositories. Scanner orchestrates exec-based analysis modules, caches results at the chunk level so work is never repeated, and tracks findings and artifacts across runs.
+Most teams run several analysis tools against their code — SAST, SCA, secret detection, custom checks, LLM-based review — but each tool has its own output format, its own caching story, and no awareness of the others. Scanner is the orchestration layer that sits in front of all of them.
+
+Point it at a repo and a set of modules (any executable that speaks JSON). It chunks the codebase, runs each module per-chunk, caches results by content hash so unchanged code is never re-analyzed, and tracks findings across runs with full lifecycle management. Import results from tools you already run. Export in SARIF, JSON, or CSV. Hook into finding events to route results wherever they need to go.
+
+One binary, no infrastructure, designed to live in a CI pipeline.
 
 ## Install
 
