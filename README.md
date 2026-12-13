@@ -153,9 +153,13 @@ Modules are executables that read JSON from stdin and write NDJSON to stdout. An
 | `usage` | Token/cost reporting for LLM-based modules |
 | `summary` | End-of-run summary |
 
-**Exit codes:** 0 = success, 1 = findings flagged (failure), 2 = module error.
+**Exit codes:** 0 = success, 1 = failure (findings still stored), ≥ 2 = error.
 
 **Severity levels:** `critical`, `high`, `medium`, `low`, `info`.
+
+For the full protocol specification — including caching, pipelines,
+artifact passing, and worked examples — see
+[docs/MODULE-PROTOCOL.md](docs/MODULE-PROTOCOL.md).
 
 ### Example Module
 
