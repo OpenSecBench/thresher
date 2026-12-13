@@ -76,6 +76,13 @@ func runExec(ctx context.Context, spec core.HookSpec, payload []byte) (Result, e
 	}, nil
 }
 
+var webhookClient = &http.Client{
+	Timeout: 30 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
 func validateWebhookURL(rawURL string) error {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -88,16 +95,41 @@ func validateWebhookURL(rawURL string) error {
 	if host == "" {
 		return fmt.Errorf("webhook URL has no host")
 	}
-	if strings.EqualFold(host, "localhost") || host == "127.0.0.1" || host == "::1" {
+	if strings.EqualFold(host, "localhost") {
 		return fmt.Errorf("webhook URL must not target localhost")
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-			return fmt.Errorf("webhook URL must not target private/internal IP %s", host)
+
+	ips, err := net.LookupHost(host)
+	if err != nil {
+		return fmt.Errorf("webhook URL: cannot resolve host %q: %w", host, err)
+	}
+	for _, ipStr := range ips {
+		ip := net.ParseIP(ipStr)
+		if ip == nil {
+			continue
 		}
-		if host == "169.254.169.254" {
-			return fmt.Errorf("webhook URL must not target cloud metadata endpoint")
+		if err := checkIP(ip); err != nil {
+			return fmt.Errorf("webhook URL resolves to blocked address %s: %w", ipStr, err)
 		}
+	}
+	return nil
+}
+
+func checkIP(ip net.IP) error {
+	if ip.IsLoopback() {
+		return fmt.Errorf("loopback address")
+	}
+	if ip.IsPrivate() {
+		return fmt.Errorf("private/internal IP")
+	}
+	if ip.IsLinkLocalUnicast() {
+		return fmt.Errorf("link-local address")
+	}
+	if ip.IsUnspecified() {
+		return fmt.Errorf("unspecified address (0.0.0.0)")
+	}
+	if ip.Equal(net.IPv4(169, 254, 169, 254)) {
+		return fmt.Errorf("cloud metadata endpoint")
 	}
 	return nil
 }
@@ -132,7 +164,7 @@ func runWebhook(ctx context.Context, spec core.HookSpec, payload []byte) (Result
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", "thresher-hook/1.0")
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := webhookClient.Do(req)
 		if err != nil {
 			lastErr = err.Error()
 			continue

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/opensecbench/thresher/internal/core"
 	"github.com/opensecbench/thresher/internal/protocol"
@@ -212,10 +213,22 @@ func hashFilesAbs(root string, relPaths []string) (string, int64, error) {
 	copy(sorted, relPaths)
 	sort.Strings(sorted)
 
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", 0, fmt.Errorf("resolve root: %w", err)
+	}
+
 	var totalBytes int64
 	h := sha256.New()
 	for _, rel := range sorted {
 		abs := filepath.Join(root, rel)
+		absClean, err := filepath.Abs(abs)
+		if err != nil {
+			return "", 0, fmt.Errorf("resolve path %s: %w", rel, err)
+		}
+		if !strings.HasPrefix(absClean, rootAbs+string(filepath.Separator)) && absClean != rootAbs {
+			return "", 0, fmt.Errorf("path %q escapes root directory %s", rel, root)
+		}
 		data, err := os.ReadFile(abs)
 		if err != nil {
 			return "", 0, fmt.Errorf("hash file %s: %w", rel, err)

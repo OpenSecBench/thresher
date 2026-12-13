@@ -184,11 +184,19 @@ func (r *Runner) storeArtifact(ctx context.Context, spec core.ModuleSpec, target
 		if err != nil {
 			return core.Artifact{}, fmt.Errorf("resolve artifact path %s: %w", out.Path, err)
 		}
+		realPath, err := filepath.EvalSymlinks(absPath)
+		if err != nil {
+			return core.Artifact{}, fmt.Errorf("resolve symlinks for artifact %s: %w", out.Path, err)
+		}
 		targetAbs, _ := filepath.Abs(target.Path)
-		if !strings.HasPrefix(absPath, targetAbs+string(filepath.Separator)) && absPath != targetAbs {
+		targetReal, err := filepath.EvalSymlinks(targetAbs)
+		if err != nil {
+			targetReal = targetAbs
+		}
+		if !strings.HasPrefix(realPath, targetReal+string(filepath.Separator)) && realPath != targetReal {
 			return core.Artifact{}, fmt.Errorf("artifact path %s escapes target directory %s", out.Path, target.Path)
 		}
-		f, err := os.Open(absPath)
+		f, err := os.Open(realPath)
 		if err != nil {
 			return core.Artifact{}, fmt.Errorf("open artifact file %s: %w", out.Path, err)
 		}

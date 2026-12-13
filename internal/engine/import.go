@@ -27,6 +27,14 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 	target := e.Config.ResolveTarget()
 	now := time.Now()
 
+	if e.HookBus != nil {
+		for _, mod := range e.Config.Modules {
+			if mod.Sensitivity == "high" {
+				e.HookBus.SetSensitivity(mod.Name, true)
+			}
+		}
+	}
+
 	for _, fp := range filePaths {
 		absPath, err := filepath.Abs(fp)
 		if err != nil {

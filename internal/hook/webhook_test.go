@@ -71,10 +71,10 @@ func TestValidateWebhookURL_MetadataEndpoint(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for cloud metadata endpoint")
 	}
-	// 169.254.169.254 is link-local, so it may hit the private/link-local
-	// check before the specific metadata check — both are correct rejections.
-	if !strings.Contains(err.Error(), "metadata") && !strings.Contains(err.Error(), "private") {
-		t.Errorf("expected metadata or private IP error, got: %v", err)
+	// 169.254.169.254 is link-local, so it may hit the link-local check
+	// before the specific metadata check — all are correct rejections.
+	if !strings.Contains(err.Error(), "metadata") && !strings.Contains(err.Error(), "private") && !strings.Contains(err.Error(), "link-local") {
+		t.Errorf("expected metadata, private, or link-local IP error, got: %v", err)
 	}
 }
 

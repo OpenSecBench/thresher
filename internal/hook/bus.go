@@ -30,6 +30,12 @@ func (b *Bus) SetSensitivity(module string, sensitive bool) {
 	b.sensitivity[module] = sensitive
 }
 
+func (b *Bus) IsSensitive(module string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.sensitivity[module]
+}
+
 func (b *Bus) Fire(ctx context.Context, event core.Event) {
 	for _, h := range b.hooks {
 		if !matchesEvent(h, event.Kind) {

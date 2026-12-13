@@ -204,6 +204,9 @@ func (s *FSStore) findArtifactMeta(id string) (core.Artifact, error) {
 // --- Findings ---
 
 func (s *FSStore) WriteFinding(_ context.Context, f core.Finding) error {
+	if strings.ContainsAny(f.ID, "/\\") || strings.Contains(f.ID, "..") {
+		return fmt.Errorf("finding ID %q contains path separator or traversal sequence", f.ID)
+	}
 	target := f.Source
 	if target == "" {
 		target = "_global"
@@ -249,6 +252,11 @@ func (s *FSStore) ListFindings(_ context.Context, q core.FindingQuery) ([]core.F
 			}
 			if q.Source != "" && f.Source != q.Source {
 				continue
+			}
+			if q.Target != "" {
+				if target, ok := f.Metadata["target"].(string); !ok || target != q.Target {
+					continue
+				}
 			}
 			if q.Chunk != "" {
 				if chunk, ok := f.Metadata["chunk"].(string); !ok || chunk != q.Chunk {

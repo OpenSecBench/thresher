@@ -162,7 +162,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 			return nil, fmt.Errorf("write snapshot: %w", err)
 		}
 		existingFindings := make(map[string]core.Finding)
-		if stored, err := e.Store.ListFindings(ctx, core.FindingQuery{Source: moduleName}); err == nil {
+		if stored, err := e.Store.ListFindings(ctx, core.FindingQuery{Source: moduleName, Target: target.Name}); err == nil {
 			for _, sf := range stored {
 				existingFindings[sf.ID] = sf
 			}
@@ -476,7 +476,7 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 		currentFindingIDs[f.ID] = true
 	}
 
-	stored, _ := e.Store.ListFindings(ctx, core.FindingQuery{Source: moduleName})
+	stored, _ := e.Store.ListFindings(ctx, core.FindingQuery{Source: moduleName, Target: target.Name})
 	now := time.Now()
 	for _, f := range stored {
 		if f.Status != core.FindingOpen && f.Status != core.FindingAbsent {
