@@ -17,6 +17,7 @@ type FindingStatus string
 const (
 	FindingOpen       FindingStatus = "open"
 	FindingFixed      FindingStatus = "fixed"
+	FindingAbsent     FindingStatus = "absent"
 	FindingSuppressed FindingStatus = "suppressed"
 )
 

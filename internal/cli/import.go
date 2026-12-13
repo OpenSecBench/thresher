@@ -38,10 +38,10 @@ func newImportCmd() *cobra.Command {
 
 			fmt.Printf("Imported %d artifact(s), %d finding(s)\n", len(result.Artifacts), len(result.Findings))
 			if result.NewFindings > 0 {
-				fmt.Printf("  new:   %d\n", result.NewFindings)
+				fmt.Printf("  new:    %d\n", result.NewFindings)
 			}
-			if result.FixedFindings > 0 {
-				fmt.Printf("  fixed: %d\n", result.FixedFindings)
+			if result.AbsentFindings > 0 {
+				fmt.Printf("  absent: %d\n", result.AbsentFindings)
 			}
 
 			for _, a := range result.Artifacts {

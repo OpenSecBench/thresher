@@ -459,20 +459,20 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 	stored, _ := e.Store.ListFindings(ctx, core.FindingQuery{Source: moduleName})
 	now := time.Now()
 	for _, f := range stored {
-		if f.Status != core.FindingOpen {
+		if f.Status != core.FindingOpen && f.Status != core.FindingAbsent {
 			continue
 		}
 		chunk, hasChunk := f.Metadata["chunk"].(string)
 		if !hasChunk {
 			continue
 		}
-		fixed := false
+		gone := false
 		if !currentChunks[chunk] {
-			fixed = true
+			gone = true
 		} else if !currentFindingIDs[f.ID] {
-			fixed = true
+			gone = true
 		}
-		if fixed {
+		if gone {
 			f.Status = core.FindingFixed
 			f.LastSeen = now
 			e.Store.WriteFinding(ctx, f)

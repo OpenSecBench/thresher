@@ -17,7 +17,7 @@ type ImportResult struct {
 	Artifacts       []core.Artifact
 	Findings        []core.Finding
 	NewFindings     int
-	FixedFindings   int
+	AbsentFindings  int
 	Unchanged       bool
 	SkippedArtifact bool
 }
@@ -148,15 +148,15 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 				continue
 			}
 			if !currentFindingIDs[ef.ID] {
-				ef.Status = core.FindingFixed
+				ef.Status = core.FindingAbsent
 				ef.LastSeen = now
 				if err := e.Store.WriteFinding(ctx, ef); err != nil {
-					return nil, fmt.Errorf("mark finding fixed: %w", err)
+					return nil, fmt.Errorf("mark finding absent: %w", err)
 				}
-				result.FixedFindings++
+				result.AbsentFindings++
 				e.fireHook(ctx, core.Event{
-					ID:        eventID(target.Name, "finding.fixed"),
-					Kind:      core.EventFindingFixed,
+					ID:        eventID(target.Name, "finding.absent"),
+					Kind:      core.EventFindingAbsent,
 					Target:    target.Name,
 					Ref:       target.Ref,
 					Module:    fileSource,
@@ -172,7 +172,7 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 		}
 	}
 
-	result.Unchanged = result.NewFindings == 0 && result.FixedFindings == 0
+	result.Unchanged = result.NewFindings == 0 && result.AbsentFindings == 0
 
 	if !result.Unchanged {
 		e.Store.WriteEvent(ctx, core.Event{
@@ -185,7 +185,7 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 				"artifacts":      len(result.Artifacts),
 				"findings":       len(result.Findings),
 				"new_findings":   result.NewFindings,
-				"fixed_findings": result.FixedFindings,
+				"absent_findings": result.AbsentFindings,
 			},
 		})
 	}

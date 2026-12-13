@@ -88,7 +88,7 @@ func newExportCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&formatStr, "format", "f", "", "output format (json, sarif, csv); auto-detected from filename if omitted")
 	cmd.Flags().StringVar(&severity, "severity", "", "filter by severity")
 	cmd.Flags().StringVar(&module, "module", "", "filter by source module")
-	cmd.Flags().StringVar(&status, "status", "open", "filter by status (open, fixed, suppressed, all)")
+	cmd.Flags().StringVar(&status, "status", "open", "filter by status (open, fixed, absent, suppressed, all)")
 
 	return cmd
 }

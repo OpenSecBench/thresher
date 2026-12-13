@@ -479,8 +479,8 @@ func TestE2E_Import_Continuous(t *testing.T) {
 	if r1.NewFindings != 2 {
 		t.Errorf("first import: expected 2 new findings, got %d", r1.NewFindings)
 	}
-	if r1.FixedFindings != 0 {
-		t.Errorf("first import: expected 0 fixed, got %d", r1.FixedFindings)
+	if r1.AbsentFindings != 0 {
+		t.Errorf("first import: expected 0 absent, got %d", r1.AbsentFindings)
 	}
 	origFirstSeen := r1.Findings[0].FirstSeen
 
@@ -491,7 +491,7 @@ func TestE2E_Import_Continuous(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !r2.Unchanged {
-		t.Errorf("re-import of same file should be unchanged (new=%d, fixed=%d)", r2.NewFindings, r2.FixedFindings)
+		t.Errorf("re-import of same file should be unchanged (new=%d, absent=%d)", r2.NewFindings, r2.AbsentFindings)
 	}
 	if !r2.Findings[0].FirstSeen.Equal(origFirstSeen) {
 		t.Errorf("FirstSeen should be preserved: got %v, want %v", r2.Findings[0].FirstSeen, origFirstSeen)
@@ -510,19 +510,19 @@ func TestE2E_Import_Continuous(t *testing.T) {
 	if r3.NewFindings != 1 {
 		t.Errorf("updated import: expected 1 new finding (ssrf), got %d", r3.NewFindings)
 	}
-	if r3.FixedFindings != 1 {
-		t.Errorf("updated import: expected 1 fixed finding (xss), got %d", r3.FixedFindings)
+	if r3.AbsentFindings != 1 {
+		t.Errorf("updated import: expected 1 absent finding (xss), got %d", r3.AbsentFindings)
 	}
 	if !r3.Findings[0].FirstSeen.Equal(origFirstSeen) {
 		t.Errorf("sql-inj FirstSeen should still be preserved")
 	}
 
-	stored, _ := eng.Store.ListFindings(ctx, core.FindingQuery{Source: "sast-tool", Status: core.FindingFixed})
+	stored, _ := eng.Store.ListFindings(ctx, core.FindingQuery{Source: "sast-tool", Status: core.FindingAbsent})
 	if len(stored) != 1 {
-		t.Fatalf("expected 1 fixed finding in store, got %d", len(stored))
+		t.Fatalf("expected 1 absent finding in store, got %d", len(stored))
 	}
 	if stored[0].RuleID != "xss" {
-		t.Errorf("expected xss to be fixed, got %s", stored[0].RuleID)
+		t.Errorf("expected xss to be absent, got %s", stored[0].RuleID)
 	}
 }
 

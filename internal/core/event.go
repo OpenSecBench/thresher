@@ -9,6 +9,7 @@ const (
 	EventScanCompleted EventKind = "scan.completed"
 	EventFindingNew    EventKind = "finding.new"
 	EventFindingFixed  EventKind = "finding.fixed"
+	EventFindingAbsent EventKind = "finding.absent"
 	EventArtifactAdded EventKind = "artifact.added"
 	EventImport        EventKind = "import"
 )
