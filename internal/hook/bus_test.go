@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 )
 
 func TestBusFireMatchingEvent(t *testing.T) {

@@ -8,9 +8,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/config"
-	"github.com/opensecbench/scanner/internal/core"
-	"github.com/opensecbench/scanner/internal/hook"
+	"github.com/opensecbench/thresher/internal/config"
+	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/hook"
 )
 
 type Engine struct {

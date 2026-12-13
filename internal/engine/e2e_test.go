@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/config"
-	"github.com/opensecbench/scanner/internal/core"
-	"github.com/opensecbench/scanner/internal/hook"
-	"github.com/opensecbench/scanner/internal/store/fs"
+	"github.com/opensecbench/thresher/internal/config"
+	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/hook"
+	"github.com/opensecbench/thresher/internal/store/fs"
 )
 
 func writeModule(t *testing.T, name, script string) string {
@@ -41,7 +41,7 @@ func setupTarget(t *testing.T, files map[string]string) string {
 
 func newTestEngine(t *testing.T, dir string, modules []core.ModuleSpec) *Engine {
 	t.Helper()
-	storeDir := filepath.Join(dir, ".scanner")
+	storeDir := filepath.Join(dir, ".thresher")
 	store := fs.New(storeDir)
 	store.Init(filepath.Base(dir))
 
@@ -542,7 +542,7 @@ echo "$INPUT" | jq -c '.chunk.files // [] | .[]' | while read -r file; do
 done
 `)
 
-	storeDir := filepath.Join(base, ".scanner")
+	storeDir := filepath.Join(base, ".thresher")
 	store := fs.New(storeDir)
 
 	cfg := &config.Config{
@@ -591,7 +591,7 @@ func TestE2E_MultiTarget_PartialFailure(t *testing.T) {
 
 	modPath := writeModule(t, "echo", `cat > /dev/null`)
 
-	storeDir := filepath.Join(base, ".scanner")
+	storeDir := filepath.Join(base, ".thresher")
 	store := fs.New(storeDir)
 
 	cfg := &config.Config{

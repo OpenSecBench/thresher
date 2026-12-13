@@ -13,7 +13,7 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print version",
 		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Printf("scanner %s\n", Version)
+			fmt.Printf("thresher %s\n", Version)
 		},
 	}
 }

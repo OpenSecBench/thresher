@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 )
 
 type FileRegistry struct {
@@ -146,7 +146,7 @@ func (r *FileRegistry) HasChanged(_ context.Context, target core.Target, pattern
 		}
 		if info.IsDir() {
 			base := info.Name()
-			if base == ".git" || base == ".scanner" || base == "node_modules" || base == "vendor" {
+			if base == ".git" || base == ".thresher" || base == "node_modules" || base == "vendor" {
 				return filepath.SkipDir
 			}
 			return nil

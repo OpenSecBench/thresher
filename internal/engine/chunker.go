@@ -12,13 +12,13 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/opensecbench/scanner/internal/core"
-	"github.com/opensecbench/scanner/internal/protocol"
+	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/protocol"
 )
 
 var defaultIgnores = map[string]bool{
 	".git":         true,
-	".scanner":     true,
+	".thresher":    true,
 	"node_modules": true,
 	"vendor":       true,
 	"__pycache__":  true,

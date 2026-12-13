@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 )
 
 const testSARIF = `{

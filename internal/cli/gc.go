@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 	"github.com/spf13/cobra"
 )
 

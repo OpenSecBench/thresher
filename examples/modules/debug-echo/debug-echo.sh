@@ -1,5 +1,5 @@
 #!/bin/bash
-# debug-echo: logs what the scanner sends it, emits one finding per chunk file
+# debug-echo: logs what thresher sends it, emits one finding per chunk file
 # Used for testing chunking behavior — proves which chunks get called.
 
 set -euo pipefail

@@ -1,11 +1,11 @@
-# Scanner
+# Thresher
 
-Go CLI tool for modular repo analysis. Module path: `github.com/opensecbench/scanner`
+Go CLI tool for modular repo analysis. Module path: `github.com/opensecbench/thresher`
 
 ## Build & Test
 
 ```bash
-make build        # builds to bin/scanner
+make build        # builds to bin/thresher
 make test         # go test ./...
 make lint         # go vet ./...
 make clean        # remove bin/
@@ -13,7 +13,7 @@ make clean        # remove bin/
 
 ## Project Structure
 
-- `cmd/scanner/` — entrypoint
+- `cmd/thresher/` — entrypoint
 - `internal/core/` — core types (zero internal deps, everything depends on this)
 - `internal/config/` — config loading and validation
 - `internal/engine/` — orchestration (module runner, chunker, pipeline, cache)

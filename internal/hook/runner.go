@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 )
 
 const defaultHookTimeout = 30 * time.Second
@@ -130,7 +130,7 @@ func runWebhook(ctx context.Context, spec core.HookSpec, payload []byte) (Result
 			return Result{Hook: spec.Name}, fmt.Errorf("create request: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "scanner-hook/1.0")
+		req.Header.Set("User-Agent", "thresher-hook/1.0")
 
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {

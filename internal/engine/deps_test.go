@@ -3,7 +3,7 @@ package engine
 import (
 	"testing"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 )
 
 func TestTopoSortNoDeps(t *testing.T) {

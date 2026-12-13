@@ -4,7 +4,7 @@ target:
 
 store:
   backend: filesystem
-  path: .scanner
+  path: .thresher
   retention:
     snapshots: 10
 
@@ -36,7 +36,7 @@ hooks:
     command: "jq -c '{severity: .data.severity, title: .data.title}'"
   - name: scan-webhook
     on: [scan.completed]
-    url: "https://example.com/webhooks/scanner"
+    url: "https://example.com/webhooks/thresher"
     timeout: 10s
 
 defaults:

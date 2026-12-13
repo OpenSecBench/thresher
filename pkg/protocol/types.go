@@ -1,4 +1,4 @@
-// Package protocol provides types for writing scanner modules in Go.
+// Package protocol provides types for writing thresher modules in Go.
 // Module authors import this package to work with the module protocol.
 package protocol
 

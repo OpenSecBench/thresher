@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/core"
-	"github.com/opensecbench/scanner/internal/protocol"
+	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/protocol"
 )
 
 type Runner struct {

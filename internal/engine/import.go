@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/core"
-	"github.com/opensecbench/scanner/internal/format"
+	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/format"
 )
 
 type ImportResult struct {

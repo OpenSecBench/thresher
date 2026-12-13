@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/opensecbench/scanner/internal/format"
+	"github.com/opensecbench/thresher/internal/format"
 	"github.com/spf13/cobra"
 )
 

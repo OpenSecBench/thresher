@@ -1,6 +1,6 @@
-# Scanner
+# Thresher
 
-Most teams run several analysis tools against their code — SAST, SCA, secret detection, custom checks, LLM-based review — but each tool has its own output format, its own caching story, and no awareness of the others. Scanner is the orchestration layer that sits in front of all of them.
+Most teams run several analysis tools against their code — SAST, SCA, secret detection, custom checks, LLM-based review — but each tool has its own output format, its own caching story, and no awareness of the others. Thresher is the orchestration layer that sits in front of all of them.
 
 Point it at a repo and a set of modules (any executable that speaks JSON). It chunks the codebase, runs each module per-chunk, caches results by content hash so unchanged code is never re-analyzed, and tracks findings across runs with full lifecycle management. Import results from tools you already run. Export in SARIF, JSON, or CSV. Hook into finding events to route results wherever they need to go.
 
@@ -11,32 +11,32 @@ One binary, no infrastructure, designed to live in a CI pipeline.
 **From source:**
 
 ```bash
-go install github.com/opensecbench/scanner/cmd/scanner@latest
+go install github.com/opensecbench/thresher/cmd/thresher@latest
 ```
 
 **From release binaries:**
 
-Download from [Releases](https://github.com/opensecbench/scanner/releases) — binaries are available for Linux and macOS (amd64/arm64).
+Download from [Releases](https://github.com/opensecbench/thresher/releases) — binaries are available for Linux and macOS (amd64/arm64).
 
 ## Quick Start
 
 ```bash
 # Initialize a config in your repo
-scanner init
+thresher init
 
 # Run all configured modules
-scanner scan
+thresher scan
 
 # View findings
-scanner findings
+thresher findings
 
 # View artifacts
-scanner artifacts
+thresher artifacts
 ```
 
 ## Configuration
 
-Scanner is configured via `scanner.yaml` in your project root.
+Thresher is configured via `thresher.yaml` in your project root.
 
 **Minimal:**
 
@@ -57,7 +57,7 @@ target:
   name: my-project
 
 store:
-  path: .scanner
+  path: .thresher
   retention:
     snapshots: 10
 
@@ -91,7 +91,7 @@ hooks:
 
   - name: webhook
     on: [scan.completed]
-    url: "https://example.com/hooks/scanner"
+    url: "https://example.com/hooks/thresher"
 ```
 
 ### Multi-Target
@@ -112,7 +112,7 @@ modules:
 ```
 
 ```bash
-scanner scan --concurrency 4
+thresher scan --concurrency 4
 ```
 
 ## Writing Modules
@@ -126,7 +126,7 @@ Modules are executables that read JSON from stdin and write NDJSON to stdout. An
   "version": "1",
   "target": {"name": "my-repo", "path": "/path/to/repo"},
   "chunk": {"name": "src/api", "files": ["src/api/handler.go"]},
-  "artifacts_dir": "/path/to/.scanner",
+  "artifacts_dir": "/path/to/.thresher",
   "input_artifacts": [],
   "config": {}
 }
@@ -224,30 +224,30 @@ Modules marked `sensitivity: high` have their event data redacted in hook payloa
 
 | Command | Description |
 |---------|-------------|
-| `scanner init` | Create a starter `scanner.yaml` |
-| `scanner scan` | Run all modules (or `--module`, `scan <pipeline>`) |
-| `scanner findings` | List findings (`--status open\|fixed\|absent\|all`, `--severity`, `--module`) |
-| `scanner artifacts` | List stored artifacts |
-| `scanner snapshots` | List analysis snapshots |
-| `scanner manifest` | Generate a compact manifest from latest snapshot |
-| `scanner events` | List recorded events |
-| `scanner chunks` | Show how the target decomposes into chunks |
-| `scanner import` | Import external results (SARIF, JSON) |
-| `scanner export` | Export findings to a file (`-o file.json\|.sarif\|.csv`) |
-| `scanner findings diff` | Compare findings between snapshots (`--format text\|json`) |
-| `scanner gc` | Clean up old snapshots (`--keep`, `--dry-run`) |
-| `scanner config show` | Print resolved configuration |
-| `scanner config validate` | Validate configuration |
-| `scanner status` | Show target and store status |
-| `scanner completion` | Generate shell completions (bash, zsh, fish) |
+| `thresher init` | Create a starter `thresher.yaml` |
+| `thresher scan` | Run all modules (or `--module`, `scan <pipeline>`) |
+| `thresher findings` | List findings (`--status open\|fixed\|absent\|all`, `--severity`, `--module`) |
+| `thresher artifacts` | List stored artifacts |
+| `thresher snapshots` | List analysis snapshots |
+| `thresher manifest` | Generate a compact manifest from latest snapshot |
+| `thresher events` | List recorded events |
+| `thresher chunks` | Show how the target decomposes into chunks |
+| `thresher import` | Import external results (SARIF, JSON) |
+| `thresher export` | Export findings to a file (`-o file.json\|.sarif\|.csv`) |
+| `thresher findings diff` | Compare findings between snapshots (`--format text\|json`) |
+| `thresher gc` | Clean up old snapshots (`--keep`, `--dry-run`) |
+| `thresher config show` | Print resolved configuration |
+| `thresher config validate` | Validate configuration |
+| `thresher status` | Show target and store status |
+| `thresher completion` | Generate shell completions (bash, zsh, fish) |
 
 ## Import and Export
 
 **Import** findings from external tools (SARIF or JSON):
 
 ```bash
-scanner import --source semgrep --kind sarif results.sarif
-scanner import --source custom-tool --kind json findings.json
+thresher import --source semgrep --kind sarif results.sarif
+thresher import --source custom-tool --kind json findings.json
 ```
 
 JSON import accepts a bare array of findings or `{"findings": [...]}`. Both SARIF and JSON imports extract findings into the store; other formats are stored as artifacts only.
@@ -261,17 +261,17 @@ Import is idempotent and safe to run repeatedly (e.g., on every CI build). Re-im
 **Export** findings to a file (format auto-detected from extension):
 
 ```bash
-scanner export -o findings.json                    # JSON
-scanner export -o results.sarif                    # SARIF 2.1.0
-scanner export -o report.csv                       # CSV
-scanner export -o findings.json --severity high    # filtered
-scanner export -o findings.json --status all       # include fixed/absent
+thresher export -o findings.json                    # JSON
+thresher export -o results.sarif                    # SARIF 2.1.0
+thresher export -o report.csv                       # CSV
+thresher export -o findings.json --severity high    # filtered
+thresher export -o findings.json --status all       # include fixed/absent
 ```
 
 ## Development
 
 ```bash
-make build          # build to bin/scanner
+make build          # build to bin/thresher
 make test           # go test ./...
 make lint           # go vet ./...
 make release        # cross-compile linux/darwin amd64/arm64

@@ -1,4 +1,4 @@
-module github.com/opensecbench/scanner
+module github.com/opensecbench/thresher
 
 go 1.27.1
 

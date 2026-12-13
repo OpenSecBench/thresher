@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 	"gopkg.in/yaml.v3"
 )
 
@@ -84,13 +84,13 @@ func Load(path string) (*Config, error) {
 
 func GlobalConfigPath() string {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "scanner", "config.yaml")
+		return filepath.Join(xdg, "thresher", "config.yaml")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".config", "scanner", "config.yaml")
+	return filepath.Join(home, ".config", "thresher", "config.yaml")
 }
 
 func loadGlobal() (*Config, error) {
@@ -130,7 +130,7 @@ func (c *Config) applyDefaults(configDir string) {
 		c.Store.Backend = "filesystem"
 	}
 	if c.Store.Path == "" {
-		c.Store.Path = ".scanner"
+		c.Store.Path = ".thresher"
 	}
 	if !filepath.IsAbs(c.Store.Path) {
 		c.Store.Path = filepath.Join(c.Target.Path, c.Store.Path)
@@ -265,5 +265,5 @@ func (c *Config) FindPipeline(name string) *PipelineSpec {
 }
 
 func DefaultConfigPath() string {
-	return "scanner.yaml"
+	return "thresher.yaml"
 }

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/opensecbench/scanner/internal/store/fs"
+	"github.com/opensecbench/thresher/internal/store/fs"
 	"github.com/spf13/cobra"
 )
 
@@ -36,17 +36,17 @@ const defaultConfig = `target:
 
 modules: []
   # - name: example
-  #   command: scanner-example
+  #   command: thresher-example
 `
 
 func newInitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init",
-		Short: "Initialize scanner config and artifact store",
+		Short: "Initialize thresher config and artifact store",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			configPath := cfgFile
 			if configPath == "" {
-				configPath = "scanner.yaml"
+				configPath = "thresher.yaml"
 			}
 			if _, err := os.Stat(configPath); err == nil {
 				return fmt.Errorf("%s already exists", configPath)
@@ -56,7 +56,7 @@ func newInitCmd() *cobra.Command {
 				return fmt.Errorf("write config: %w", err)
 			}
 
-			storeDir := filepath.Join(".", ".scanner")
+			storeDir := filepath.Join(".", ".thresher")
 			store := fs.New(storeDir)
 
 			cwd, err := os.Getwd()
@@ -71,7 +71,7 @@ func newInitCmd() *cobra.Command {
 
 			ensureGitignore(storeDir)
 
-			fmt.Println("Initialized scanner config and store")
+			fmt.Println("Initialized thresher config and store")
 			fmt.Printf("  Config: %s\n", configPath)
 			fmt.Printf("  Store:  %s\n", storeDir)
 			return nil

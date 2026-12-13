@@ -1,6 +1,6 @@
 package protocol
 
-import "github.com/opensecbench/scanner/internal/core"
+import "github.com/opensecbench/thresher/internal/core"
 
 type ModuleInput struct {
 	Version           string         `json:"version"`

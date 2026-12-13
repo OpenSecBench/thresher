@@ -6,7 +6,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 )
 
 type Bus struct {

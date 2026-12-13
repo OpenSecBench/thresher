@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 )
 
 // SARIF 2.1.0 structures (minimal, for read and write)
@@ -196,7 +196,7 @@ func (f *SARIFFormatter) FormatFindingList(findings []core.Finding) error {
 		Runs: []sarifRun{
 			{
 				Tool: sarifTool{
-					Driver: sarifDriver{Name: "scanner"},
+					Driver: sarifDriver{Name: "thresher"},
 				},
 				Results: results,
 			},

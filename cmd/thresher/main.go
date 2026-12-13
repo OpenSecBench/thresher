@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/opensecbench/scanner/internal/cli"
+	"github.com/opensecbench/thresher/internal/cli"
 )
 
 func main() {

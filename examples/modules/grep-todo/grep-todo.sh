@@ -1,6 +1,6 @@
 #!/bin/bash
 # grep-todo: finds TODO/FIXME comments in source files
-# A minimal example of a scanner module.
+# A minimal example of a thresher module.
 #
 # Protocol: reads ModuleInput JSON from stdin, writes NDJSON to stdout.
 

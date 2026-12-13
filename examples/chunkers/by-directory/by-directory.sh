@@ -2,7 +2,7 @@
 # by-directory: exec-based chunker that splits a target into one chunk per
 # top-level directory, plus a root chunk for files not inside any subdirectory.
 #
-# Usage in scanner.yaml:
+# Usage in thresher.yaml:
 #   chunking:
 #     command: ./examples/chunkers/by-directory/by-directory.sh
 #     config:
@@ -23,7 +23,7 @@ done
 should_ignore() {
   local name="$1"
   case "$name" in
-    .git|.scanner|__pycache__|.venv) return 0 ;;
+    .git|.thresher|__pycache__|.venv) return 0 ;;
   esac
   for i in $IGNORE_SET; do
     [ "$name" = "$i" ] && return 0

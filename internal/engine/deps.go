@@ -3,7 +3,7 @@ package engine
 import (
 	"fmt"
 
-	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/thresher/internal/core"
 )
 
 func topoSort(modules []core.ModuleSpec) ([]core.ModuleSpec, error) {

@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/opensecbench/scanner/internal/config"
-	"github.com/opensecbench/scanner/internal/engine"
-	"github.com/opensecbench/scanner/internal/git"
-	"github.com/opensecbench/scanner/internal/hook"
-	"github.com/opensecbench/scanner/internal/store/fs"
+	"github.com/opensecbench/thresher/internal/config"
+	"github.com/opensecbench/thresher/internal/engine"
+	"github.com/opensecbench/thresher/internal/git"
+	"github.com/opensecbench/thresher/internal/hook"
+	"github.com/opensecbench/thresher/internal/store/fs"
 )
 
 func logVerbose(format string, args ...any) {
@@ -30,7 +30,7 @@ func loadConfig() (*config.Config, error) {
 	}
 	logDebug("loading config from %s", path)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return nil, fmt.Errorf("config file not found: %s (run 'scanner init' first)", path)
+		return nil, fmt.Errorf("config file not found: %s (run 'thresher init' first)", path)
 	}
 	cfg, err := config.Load(path)
 	if err != nil {

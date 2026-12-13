@@ -17,10 +17,10 @@ Bash:
   $ source <(scanner completion bash)
 
 Zsh:
-  $ scanner completion zsh > "${fpath[1]}/_scanner"
+  $ thresher completion zsh > "${fpath[1]}/_thresher"
 
 Fish:
-  $ scanner completion fish | source`,
+  $ thresher completion fish | source`,
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"bash", "zsh", "fish", "powershell"},
 		RunE: func(cmd *cobra.Command, args []string) error {
