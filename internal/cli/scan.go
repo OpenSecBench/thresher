@@ -55,6 +55,7 @@ func newScanCmd() *cobra.Command {
 					return err
 				}
 				printResult(result, output)
+				warnSnippets([]core.ModuleResult{*result})
 				return exitCodeFromResult(result)
 			}
 
@@ -67,6 +68,7 @@ func newScanCmd() *cobra.Command {
 				for i := range results {
 					printResult(&results[i], output)
 				}
+				warnSnippets(results)
 				return exitCodeFromResults(results)
 			}
 
@@ -78,6 +80,7 @@ func newScanCmd() *cobra.Command {
 			for i := range results {
 				printResult(&results[i], output)
 			}
+			warnSnippets(results)
 			return exitCodeFromResults(results)
 		},
 	}
@@ -116,4 +119,21 @@ func exitCodeFromResults(results []core.ModuleResult) error {
 		}
 	}
 	return nil
+}
+
+func warnSnippets(results []core.ModuleResult) {
+	count := 0
+	for _, r := range results {
+		for _, f := range r.Findings {
+			if f.Location != nil && f.Location.Snippet != "" {
+				count++
+			}
+		}
+	}
+	if count > 0 {
+		slog.Warn("findings contain source snippets that may include secrets",
+			"count", count,
+			"hint", "consider enabling store encryption",
+		)
+	}
 }
