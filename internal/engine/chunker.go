@@ -147,10 +147,24 @@ func (c *Chunker) chunkExec(ctx context.Context, target core.Target) ([]core.Chu
 		return nil, fmt.Errorf("chunker command failed: %w\nstderr: %s", err, stderr.String())
 	}
 
+	rootAbs, err := filepath.Abs(target.Path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve target path: %w", err)
+	}
+
 	var chunks []core.Chunk
 	parseErr := protocol.ParseNDJSON(&stdout, func(msg protocol.OutputMessage) error {
 		if msg.Type == protocol.MsgChunk && msg.Chunk != nil {
 			ch := *msg.Chunk
+			for _, rel := range ch.Files {
+				absClean, err := filepath.Abs(filepath.Join(target.Path, rel))
+				if err != nil {
+					return fmt.Errorf("resolve chunk file path %s: %w", rel, err)
+				}
+				if !strings.HasPrefix(absClean, rootAbs+string(filepath.Separator)) && absClean != rootAbs {
+					return fmt.Errorf("chunk file path %q escapes target directory %s", rel, target.Path)
+				}
+			}
 			if ch.Hash == "" || ch.ByteSize == 0 {
 				hash, byteSize, err := hashFilesAbs(target.Path, ch.Files)
 				if err != nil {

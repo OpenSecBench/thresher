@@ -106,6 +106,20 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 			}
 		}
 
+		if e.HookBus != nil && fileSource != "" {
+			for _, f := range findings {
+				if f.Source != "" && f.Source != fileSource {
+					for _, mod := range e.Config.Modules {
+						if mod.Sensitivity == "high" && mod.Name == f.Source {
+							e.HookBus.SetSensitivity(fileSource, true)
+							break
+						}
+					}
+					break
+				}
+			}
+		}
+
 		existingFindings := make(map[string]core.Finding)
 		if stored, err := e.Store.ListFindings(ctx, core.FindingQuery{Source: fileSource}); err == nil {
 			for _, sf := range stored {
