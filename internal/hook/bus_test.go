@@ -1,16 +1,18 @@
 package hook
 
 import (
-	"bytes"
 	"context"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/opensecbench/thresher/internal/core"
 )
 
+var testLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+
 func TestBusFireMatchingEvent(t *testing.T) {
-	var log bytes.Buffer
 	bus := NewBus([]core.HookSpec{
 		{
 			Name:    "echo-hook",
@@ -18,7 +20,7 @@ func TestBusFireMatchingEvent(t *testing.T) {
 			Command: "cat > /dev/null",
 			Timeout: 5 * time.Second,
 		},
-	}, &log)
+	}, testLogger)
 
 	bus.Fire(context.Background(), core.Event{
 		Kind:      core.EventScanCompleted,
@@ -36,14 +38,13 @@ func TestBusFireMatchingEvent(t *testing.T) {
 }
 
 func TestBusFilterNonMatchingEvent(t *testing.T) {
-	var log bytes.Buffer
 	bus := NewBus([]core.HookSpec{
 		{
 			Name:    "findings-only",
 			On:      []core.EventKind{core.EventFindingNew},
 			Command: "cat > /dev/null",
 		},
-	}, &log)
+	}, testLogger)
 
 	bus.Fire(context.Background(), core.Event{
 		Kind:      core.EventScanCompleted,
@@ -58,14 +59,13 @@ func TestBusFilterNonMatchingEvent(t *testing.T) {
 }
 
 func TestBusCatchAllHook(t *testing.T) {
-	var log bytes.Buffer
 	bus := NewBus([]core.HookSpec{
 		{
 			Name:    "catch-all",
 			On:      nil,
 			Command: "cat > /dev/null",
 		},
-	}, &log)
+	}, testLogger)
 
 	bus.Fire(context.Background(), core.Event{
 		Kind:      core.EventScanCompleted,
@@ -80,14 +80,13 @@ func TestBusCatchAllHook(t *testing.T) {
 }
 
 func TestBusSensitiveModuleFiltering(t *testing.T) {
-	var log bytes.Buffer
 	bus := NewBus([]core.HookSpec{
 		{
 			Name:    "logger",
 			On:      []core.EventKind{core.EventScanCompleted},
 			Command: "cat > /dev/null",
 		},
-	}, &log)
+	}, testLogger)
 
 	bus.SetSensitivity("secret-scanner", true)
 

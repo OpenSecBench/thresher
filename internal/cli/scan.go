@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/opensecbench/thresher/internal/core"
@@ -37,7 +38,7 @@ func newScanCmd() *cobra.Command {
 
 			if cfg.IsMultiTarget() {
 				targets := cfg.ResolveTargets()
-				logVerbose("running across %d targets (concurrency: %d)", len(targets), concurrency)
+				slog.Info("running multi-target scan", "targets", len(targets), "concurrency", concurrency)
 				repoResults := eng.RunMulti(ctx, targets, concurrency)
 				report := engine.Aggregate(repoResults)
 				fmt.Print(engine.FormatAggregate(report))
@@ -48,7 +49,7 @@ func newScanCmd() *cobra.Command {
 			}
 
 			if moduleName != "" {
-				logVerbose("running module: %s", moduleName)
+				slog.Info("running single module", "module", moduleName)
 				result, err := eng.RunModule(ctx, moduleName)
 				if err != nil {
 					return err
@@ -58,7 +59,7 @@ func newScanCmd() *cobra.Command {
 			}
 
 			if len(args) > 0 {
-				logVerbose("running pipeline: %s", args[0])
+				slog.Info("running pipeline", "pipeline", args[0])
 				results, err := eng.RunPipeline(ctx, args[0])
 				if err != nil {
 					return err
@@ -69,7 +70,7 @@ func newScanCmd() *cobra.Command {
 				return exitCodeFromResults(results)
 			}
 
-			logVerbose("running all modules")
+			slog.Info("running all modules")
 			results, err := eng.RunAll(ctx)
 			if err != nil {
 				return err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"sort"
 	"time"
@@ -20,9 +21,9 @@ type Engine struct {
 	Runner   *Runner
 	Chunker  *Chunker
 	HookBus  *hook.Bus
+	Logger   *slog.Logger
 	Force    bool
 	DryRun   bool
-	LogFunc  func(format string, args ...any)
 }
 
 func New(cfg *config.Config, store core.Store) *Engine {
@@ -32,6 +33,13 @@ func New(cfg *config.Config, store core.Store) *Engine {
 		Runner:  NewRunner(store),
 		Chunker: NewChunker(cfg.Chunking),
 	}
+}
+
+func (e *Engine) log() *slog.Logger {
+	if e.Logger != nil {
+		return e.Logger
+	}
+	return slog.Default()
 }
 
 func (e *Engine) RunModule(ctx context.Context, moduleName string) (*core.ModuleResult, error) {
@@ -64,12 +72,15 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 	}
 
 	if e.DryRun {
+		e.log().Info("dry-run, skipping execution", "module", moduleName, "command", spec.Command)
 		return &core.ModuleResult{
 			ModuleName: moduleName,
 			Status:     core.StatusSkipped,
 			Log:        "dry-run: would execute " + spec.Command,
 		}, nil
 	}
+
+	e.log().Info("module starting", "module", moduleName, "scope", spec.Scope)
 
 	chunks, err := e.Chunker.Chunk(ctx, target)
 	if err != nil {
@@ -103,16 +114,19 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 					cached := e.carryForwardChunkResults(ctx, target, moduleName, ch.Name, prev)
 					cached.Usage.BytesSkipped = ch.ByteSize
 					cached.Usage.ChunksSkipped = 1
-					if e.LogFunc != nil {
-						e.LogFunc("chunk %s: unchanged, %d findings carried forward", ch.Name, len(cached.Findings))
-					}
+					e.log().Info("chunk unchanged, carried forward",
+						"chunk", ch.Name,
+						"findings", len(cached.Findings),
+						"module", moduleName,
+					)
 					mergeResult(&combined, cached)
 					continue
 				}
 			}
-			if e.LogFunc != nil {
-				e.LogFunc("chunk %s: changed, executing %s", ch.Name, moduleName)
-			}
+			e.log().Info("chunk changed, executing",
+				"chunk", ch.Name,
+				"module", moduleName,
+			)
 			result, err := e.Runner.Run(ctx, *spec, target, &ch, opts)
 			if err != nil {
 				return nil, fmt.Errorf("run module %s on chunk %s: %w", moduleName, ch.Name, err)
@@ -128,6 +142,14 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		}
 		mergeResult(&combined, result)
 	}
+
+	e.log().Info("module completed",
+		"module", moduleName,
+		"status", string(combined.Status),
+		"findings", len(combined.Findings),
+		"artifacts", len(combined.Artifacts),
+		"duration", combined.Duration,
+	)
 
 	if e.Store != nil {
 		e.reconcileFindings(ctx, target, moduleName, spec.Scope == "chunk", chunks, &combined)
@@ -222,9 +244,7 @@ func (e *Engine) RunAll(ctx context.Context) ([]core.ModuleResult, error) {
 
 	for _, mod := range sorted {
 		if !e.Force && completed[mod.Name] {
-			if e.LogFunc != nil {
-				e.LogFunc("module %s: already completed in previous run, skipping", mod.Name)
-			}
+			e.log().Info("module already completed, skipping", "module", mod.Name)
 			arts, _ := e.Store.ListArtifacts(ctx, core.ArtifactQuery{Source: mod.Name})
 			artifactsByModule[mod.Name] = arts
 			results = append(results, core.ModuleResult{

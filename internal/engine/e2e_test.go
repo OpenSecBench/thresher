@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -791,7 +793,7 @@ done
 		Name:    "log-fixed",
 		On:      []core.EventKind{core.EventFindingFixed},
 		Command: fmt.Sprintf("cat >> %s", hookLog),
-	}}, os.Stderr)
+	}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx := context.Background()
 
 	// First run

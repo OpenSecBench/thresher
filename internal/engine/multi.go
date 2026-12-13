@@ -59,9 +59,9 @@ func (e *Engine) ForTarget(t core.Target) *Engine {
 		Runner:   e.Runner,
 		Chunker:  e.Chunker,
 		HookBus:  e.HookBus,
+		Logger:   e.Logger,
 		Force:    e.Force,
 		DryRun:   e.DryRun,
-		LogFunc:  e.LogFunc,
 	}
 }
 

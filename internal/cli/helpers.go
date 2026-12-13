@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/opensecbench/thresher/internal/config"
@@ -11,24 +12,12 @@ import (
 	"github.com/opensecbench/thresher/internal/store/fs"
 )
 
-func logVerbose(format string, args ...any) {
-	if verbose || debug {
-		fmt.Fprintf(os.Stderr, format+"\n", args...)
-	}
-}
-
-func logDebug(format string, args ...any) {
-	if debug {
-		fmt.Fprintf(os.Stderr, "[debug] "+format+"\n", args...)
-	}
-}
-
 func loadConfig() (*config.Config, error) {
 	path := cfgFile
 	if path == "" {
 		path = config.DefaultConfigPath()
 	}
-	logDebug("loading config from %s", path)
+	slog.Debug("loading config", "path", path)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil, fmt.Errorf("config file not found: %s (run 'thresher init' first)", path)
 	}
@@ -40,8 +29,8 @@ func loadConfig() (*config.Config, error) {
 		return nil, fmt.Errorf("config validation: %w", err)
 	}
 	enrichTargetFromGit(cfg)
-	logVerbose("target: %s (%s)", cfg.Target.Name, cfg.Target.Path)
-	logDebug("store: %s, modules: %d, hooks: %d", cfg.Store.Path, len(cfg.Modules), len(cfg.Hooks))
+	slog.Info("target resolved", "name", cfg.Target.Name, "path", cfg.Target.Path)
+	slog.Debug("config loaded", "store", cfg.Store.Path, "modules", len(cfg.Modules), "hooks", len(cfg.Hooks))
 	return cfg, nil
 }
 
@@ -69,11 +58,9 @@ func newEngine(cfg *config.Config) *engine.Engine {
 	store := fs.New(cfg.Store.Path)
 	eng := engine.New(cfg, store)
 	eng.Registry = fs.NewFileRegistry(cfg.Store.Path)
-	if verbose || debug {
-		eng.LogFunc = logVerbose
-	}
+	eng.Logger = slog.Default()
 	if len(cfg.Hooks) > 0 {
-		eng.HookBus = hook.NewBus(cfg.Hooks, os.Stderr)
+		eng.HookBus = hook.NewBus(cfg.Hooks, slog.Default())
 	}
 	return eng
 }

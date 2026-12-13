@@ -2,8 +2,7 @@ package hook
 
 import (
 	"context"
-	"fmt"
-	"io"
+	"log/slog"
 	"sync"
 
 	"github.com/opensecbench/thresher/internal/core"
@@ -12,16 +11,16 @@ import (
 type Bus struct {
 	hooks       []core.HookSpec
 	sensitivity map[string]bool
-	logW        io.Writer
+	logger      *slog.Logger
 	mu          sync.Mutex
 	results     []Result
 }
 
-func NewBus(hooks []core.HookSpec, logW io.Writer) *Bus {
+func NewBus(hooks []core.HookSpec, logger *slog.Logger) *Bus {
 	return &Bus{
 		hooks:       hooks,
 		sensitivity: make(map[string]bool),
-		logW:        logW,
+		logger:      logger,
 	}
 }
 
@@ -45,11 +44,11 @@ func (b *Bus) Fire(ctx context.Context, event core.Event) {
 		b.mu.Unlock()
 
 		result, err := Run(ctx, h, event, sens)
-		if err != nil && b.logW != nil {
-			fmt.Fprintf(b.logW, "hook %q error: %v\n", h.Name, err)
+		if err != nil {
+			b.logger.Error("hook execution error", "hook", h.Name, "error", err)
 		}
-		if !result.Success && result.Error != "" && b.logW != nil {
-			fmt.Fprintf(b.logW, "hook %q failed: %s\n", result.Hook, result.Error)
+		if !result.Success && result.Error != "" {
+			b.logger.Warn("hook failed", "hook", result.Hook, "error", result.Error)
 		}
 
 		b.mu.Lock()
