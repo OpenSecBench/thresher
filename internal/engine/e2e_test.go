@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/opensecbench/scanner/internal/config"
 	"github.com/opensecbench/scanner/internal/core"
+	"github.com/opensecbench/scanner/internal/hook"
 	"github.com/opensecbench/scanner/internal/store/fs"
 )
 
@@ -637,5 +639,177 @@ echo '{"type":"finding","finding":{"rule_id":"r1","severity":"high","title":"fou
 	data, _ := json.Marshal(snap)
 	if !strings.Contains(string(data), "byte_size") {
 		t.Error("expected byte_size in serialized snapshot")
+	}
+}
+
+func TestE2E_FindingDiff(t *testing.T) {
+	dir := setupTarget(t, map[string]string{
+		"auth/login.go":  "package auth",
+		"api/handler.go": "package api",
+	})
+
+	modPath := writeModule(t, "echo", `
+INPUT=$(cat)
+echo "$INPUT" | jq -c '.chunk.files // [] | .[]' | while read -r file; do
+  file=$(echo "$file" | tr -d '"')
+  echo "{\"type\":\"finding\",\"finding\":{\"rule_id\":\"seen\",\"severity\":\"info\",\"title\":\"seen $file\",\"location\":{\"file\":\"$file\",\"start_line\":1}}}"
+done
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "echo",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "chunk",
+	}})
+	eng.Chunker = NewChunker(core.ChunkerSpec{Strategy: "by-directory"})
+	eng.Force = true
+	ctx := context.Background()
+
+	// First run: 2 findings
+	_, err := eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Add a new file, remove one
+	os.WriteFile(filepath.Join(dir, "api/new.go"), []byte("package api"), 0644)
+	os.Remove(filepath.Join(dir, "auth/login.go"))
+
+	// Second run: api chunk changes (2 files now), auth chunk disappears
+	_, err = eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	diff, beforeID, afterID, err := eng.DiffLatest(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff == nil {
+		t.Fatal("expected diff, got nil")
+	}
+	if beforeID == "" || afterID == "" {
+		t.Fatal("expected non-empty snapshot IDs")
+	}
+	if len(diff.New) == 0 {
+		t.Error("expected at least one new finding (api/new.go)")
+	}
+}
+
+func TestE2E_FindingFixedHook(t *testing.T) {
+	dir := setupTarget(t, map[string]string{
+		"auth/login.go":  "package auth",
+		"api/handler.go": "package api",
+	})
+
+	hookLog := filepath.Join(t.TempDir(), "hook.log")
+
+	modPath := writeModule(t, "echo", `
+INPUT=$(cat)
+echo "$INPUT" | jq -c '.chunk.files // [] | .[]' | while read -r file; do
+  file=$(echo "$file" | tr -d '"')
+  echo "{\"type\":\"finding\",\"finding\":{\"rule_id\":\"seen\",\"severity\":\"info\",\"title\":\"seen $file\",\"location\":{\"file\":\"$file\",\"start_line\":1}}}"
+done
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{{
+		Name:    "echo",
+		Command: modPath,
+		Timeout: 10 * time.Second,
+		Scope:   "chunk",
+	}})
+	eng.Chunker = NewChunker(core.ChunkerSpec{Strategy: "by-directory"})
+	eng.HookBus = hook.NewBus([]core.HookSpec{{
+		Name:    "log-fixed",
+		On:      []core.EventKind{core.EventFindingFixed},
+		Command: fmt.Sprintf("cat >> %s", hookLog),
+	}}, os.Stderr)
+	ctx := context.Background()
+
+	// First run
+	_, err := eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Remove auth dir to trigger finding.fixed
+	os.RemoveAll(filepath.Join(dir, "auth"))
+
+	// Second run: auth finding should be fixed, hook should fire
+	_, err = eng.RunModule(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(hookLog)
+	if err != nil {
+		t.Fatalf("hook log not written: %v", err)
+	}
+	if !strings.Contains(string(data), "finding.fixed") {
+		t.Errorf("expected finding.fixed event in hook log, got: %s", string(data))
+	}
+	if !strings.Contains(string(data), "auth/login.go") || !strings.Contains(string(data), "seen") {
+		t.Errorf("expected finding details in hook log, got: %s", string(data))
+	}
+}
+
+func TestE2E_AutoResume(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	successMod := writeModule(t, "pass", `
+echo '{"type":"finding","finding":{"rule_id":"r1","severity":"info","title":"pass finding"}}'
+`)
+	failMod := writeModule(t, "fail", `
+echo "boom" >&2
+exit 2
+`)
+	fixedFailMod := writeModule(t, "fixed-fail", `
+echo '{"type":"finding","finding":{"rule_id":"r2","severity":"info","title":"fixed finding"}}'
+`)
+
+	eng := newTestEngine(t, dir, []core.ModuleSpec{
+		{Name: "pass", Command: successMod, Timeout: 10 * time.Second, Scope: "target"},
+		{Name: "fail", Command: failMod, Timeout: 10 * time.Second, Scope: "target"},
+	})
+	ctx := context.Background()
+
+	// First run: pass succeeds, fail errors out (but RunAll returns both results)
+	results, err := eng.RunAll(ctx)
+	if err != nil {
+		t.Fatalf("unexpected Go error: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(results))
+	}
+	if results[0].Status != core.StatusSuccess {
+		t.Errorf("expected pass module success, got %s", results[0].Status)
+	}
+	if results[1].Status != core.StatusError {
+		t.Errorf("expected fail module error, got %s", results[1].Status)
+	}
+
+	// Snapshot should be incomplete since fail module errored
+	snap, _ := eng.Store.GetLatestSnapshot(ctx, filepath.Base(dir))
+	if snap.Complete {
+		t.Error("expected incomplete snapshot after module error")
+	}
+
+	// Now fix the failing module and re-run
+	eng.Config.Modules[1].Command = fixedFailMod
+	results, err = eng.RunAll(ctx)
+	if err != nil {
+		t.Fatalf("expected success on resume, got: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected 2 results on resume, got %d", len(results))
+	}
+	// First module should be skipped (already completed in incomplete snapshot)
+	if results[0].Status != core.StatusSkipped {
+		t.Errorf("expected pass module skipped on resume, got %s", results[0].Status)
+	}
+	// Second module should run successfully now
+	if results[1].Status != core.StatusSuccess {
+		t.Errorf("expected fixed-fail module to succeed, got %s", results[1].Status)
 	}
 }

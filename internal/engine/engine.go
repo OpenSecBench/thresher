@@ -139,23 +139,36 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		if err := e.Store.WriteSnapshot(ctx, snap); err != nil {
 			return nil, fmt.Errorf("write snapshot: %w", err)
 		}
+		existingFindings := make(map[string]core.Finding)
+		if stored, err := e.Store.ListFindings(ctx, core.FindingQuery{Source: moduleName}); err == nil {
+			for _, sf := range stored {
+				existingFindings[sf.ID] = sf
+			}
+		}
 		for _, f := range combined.Findings {
+			isNew := true
+			if existing, ok := existingFindings[f.ID]; ok {
+				f.FirstSeen = existing.FirstSeen
+				isNew = false
+			}
 			if err := e.Store.WriteFinding(ctx, f); err != nil {
 				return nil, fmt.Errorf("write finding: %w", err)
 			}
-			e.fireHook(ctx, core.Event{
-				ID:        eventID(target.Name, "finding.new"),
-				Kind:      core.EventFindingNew,
-				Target:    target.Name,
-				Ref:       target.Ref,
-				Module:    moduleName,
-				Timestamp: time.Now(),
-				Data: map[string]any{
-					"finding_id": f.ID,
-					"severity":   string(f.Severity),
-					"title":      f.Title,
-				},
-			})
+			if isNew {
+				e.fireHook(ctx, core.Event{
+					ID:        eventID(target.Name, "finding.new"),
+					Kind:      core.EventFindingNew,
+					Target:    target.Name,
+					Ref:       target.Ref,
+					Module:    moduleName,
+					Timestamp: time.Now(),
+					Data: map[string]any{
+						"finding_id": f.ID,
+						"severity":   string(f.Severity),
+						"title":      f.Title,
+					},
+				})
+			}
 		}
 		eventData := map[string]any{
 			"findings":  len(combined.Findings),
@@ -190,7 +203,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		e.fireHook(ctx, scanEvent)
 	}
 
-	if e.Registry != nil {
+	if e.Registry != nil && combined.Status != core.StatusError {
 		e.Registry.SetLastRun(ctx, target.Name, moduleName, target.Ref, time.Now())
 	}
 
@@ -203,10 +216,25 @@ func (e *Engine) RunAll(ctx context.Context) ([]core.ModuleResult, error) {
 		return nil, fmt.Errorf("resolve module dependencies: %w", err)
 	}
 
+	completed := e.loadCompletedModules(ctx)
 	artifactsByModule := make(map[string][]core.Artifact)
 	var results []core.ModuleResult
 
 	for _, mod := range sorted {
+		if !e.Force && completed[mod.Name] {
+			if e.LogFunc != nil {
+				e.LogFunc("module %s: already completed in previous run, skipping", mod.Name)
+			}
+			arts, _ := e.Store.ListArtifacts(ctx, core.ArtifactQuery{Source: mod.Name})
+			artifactsByModule[mod.Name] = arts
+			results = append(results, core.ModuleResult{
+				ModuleName: mod.Name,
+				Status:     core.StatusSkipped,
+				Log:        "resumed: already completed in previous run",
+			})
+			continue
+		}
+
 		result, err := e.runModuleWithInputs(ctx, mod.Name, artifactsByModule)
 		if err != nil {
 			return results, err
@@ -215,6 +243,38 @@ func (e *Engine) RunAll(ctx context.Context) ([]core.ModuleResult, error) {
 		results = append(results, *result)
 	}
 	return results, nil
+}
+
+func (e *Engine) loadCompletedModules(ctx context.Context) map[string]bool {
+	if e.Store == nil {
+		return nil
+	}
+	target := e.Config.ResolveTarget()
+	snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{Target: target.Name})
+	if err != nil || len(snaps) == 0 {
+		return nil
+	}
+
+	hasIncomplete := false
+	for _, s := range snaps {
+		if !s.Complete {
+			hasIncomplete = true
+			break
+		}
+	}
+	if !hasIncomplete {
+		return nil
+	}
+
+	completed := make(map[string]bool)
+	for _, s := range snaps {
+		if s.Complete {
+			for modName := range s.Provenance {
+				completed[modName] = true
+			}
+		}
+	}
+	return completed
 }
 
 func (e *Engine) RunPipeline(ctx context.Context, pipelineName string) ([]core.ModuleResult, error) {
@@ -406,16 +466,30 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 		if !hasChunk {
 			continue
 		}
+		fixed := false
 		if !currentChunks[chunk] {
-			f.Status = core.FindingFixed
-			f.LastSeen = now
-			e.Store.WriteFinding(ctx, f)
-			continue
+			fixed = true
+		} else if !currentFindingIDs[f.ID] {
+			fixed = true
 		}
-		if !currentFindingIDs[f.ID] {
+		if fixed {
 			f.Status = core.FindingFixed
 			f.LastSeen = now
 			e.Store.WriteFinding(ctx, f)
+			e.fireHook(ctx, core.Event{
+				ID:        eventID(target.Name, "finding.fixed"),
+				Kind:      core.EventFindingFixed,
+				Target:    target.Name,
+				Ref:       target.Ref,
+				Module:    moduleName,
+				Timestamp: now,
+				Data: map[string]any{
+					"finding_id": f.ID,
+					"severity":   string(f.Severity),
+					"title":      f.Title,
+					"rule_id":    f.RuleID,
+				},
+			})
 		}
 	}
 }

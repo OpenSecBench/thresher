@@ -107,37 +107,59 @@ func runWebhook(ctx context.Context, spec core.HookSpec, payload []byte) (Result
 		return Result{Hook: spec.Name, Error: err.Error()}, nil
 	}
 
-	start := time.Now()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, spec.URL, bytes.NewReader(payload))
-	if err != nil {
-		return Result{Hook: spec.Name}, fmt.Errorf("create request: %w", err)
+	maxRetries := spec.Retries
+	if maxRetries <= 0 {
+		maxRetries = 2
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "scanner-hook/1.0")
 
-	resp, err := http.DefaultClient.Do(req)
-	elapsed := time.Since(start)
-	if err != nil {
+	start := time.Now()
+	var lastErr string
+
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		if attempt > 0 {
+			delay := time.Duration(attempt) * time.Second
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+				return Result{Hook: spec.Name, Error: ctx.Err().Error(), Elapsed: time.Since(start)}, nil
+			}
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, spec.URL, bytes.NewReader(payload))
+		if err != nil {
+			return Result{Hook: spec.Name}, fmt.Errorf("create request: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "scanner-hook/1.0")
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			lastErr = err.Error()
+			continue
+		}
+		resp.Body.Close()
+
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return Result{Hook: spec.Name, Success: true, Elapsed: time.Since(start)}, nil
+		}
+		if resp.StatusCode >= 500 || resp.StatusCode == 429 {
+			lastErr = fmt.Sprintf("HTTP %d", resp.StatusCode)
+			continue
+		}
 		return Result{
 			Hook:    spec.Name,
 			Success: false,
-			Error:   err.Error(),
-			Elapsed: elapsed,
+			Error:   fmt.Sprintf("HTTP %d", resp.StatusCode),
+			Elapsed: time.Since(start),
 		}, nil
 	}
-	resp.Body.Close()
 
-	success := resp.StatusCode >= 200 && resp.StatusCode < 300
-	result := Result{
+	return Result{
 		Hook:    spec.Name,
-		Success: success,
-		Elapsed: elapsed,
-	}
-	if !success {
-		result.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
-	}
-	return result, nil
+		Success: false,
+		Error:   fmt.Sprintf("failed after %d retries: %s", maxRetries, lastErr),
+		Elapsed: time.Since(start),
+	}, nil
 }
 
 func filterEvent(event core.Event, sensitive map[string]bool) core.Event {

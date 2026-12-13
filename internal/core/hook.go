@@ -8,4 +8,5 @@ type HookSpec struct {
 	Command string        `yaml:"command,omitempty" json:"command,omitempty"`
 	URL     string        `yaml:"url,omitempty" json:"url,omitempty"`
 	Timeout time.Duration `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	Retries int           `yaml:"retries,omitempty" json:"retries,omitempty"`
 }

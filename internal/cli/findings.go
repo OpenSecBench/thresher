@@ -67,6 +67,7 @@ func newFindingsCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&formatStr, "format", "f", "text", "output format (text, json, csv, sarif)")
 
 	cmd.AddCommand(newSuppressCmd())
+	cmd.AddCommand(newDiffCmd())
 
 	return cmd
 }

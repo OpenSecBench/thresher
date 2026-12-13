@@ -64,17 +64,48 @@ func (c *CacheConfig) IsEnabled() bool {
 }
 
 func Load(path string) (*Config, error) {
+	cfg, err := loadGlobal()
+	if err != nil {
+		cfg = &Config{}
+	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
 	cfg.applyDefaults(filepath.Dir(path))
+	return cfg, nil
+}
+
+func GlobalConfigPath() string {
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		return filepath.Join(xdg, "scanner", "config.yaml")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "scanner", "config.yaml")
+}
+
+func loadGlobal() (*Config, error) {
+	path := GlobalConfigPath()
+	if path == "" {
+		return &Config{}, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return &Config{}, nil
+	}
+	var cfg Config
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("parse global config: %w", err)
+	}
 	return &cfg, nil
 }
 
