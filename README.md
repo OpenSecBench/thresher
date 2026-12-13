@@ -207,7 +207,12 @@ hooks:
     timeout: 10s
 ```
 
-Events: `scan.completed`, `finding.new`.
+Events: `scan.completed`, `finding.new`, `finding.fixed`, `finding.absent`.
+
+- `finding.fixed` — a scan module re-analyzed the code and the finding is gone.
+- `finding.absent` — an imported file (SARIF/JSON) no longer includes the finding. Lower confidence than `fixed`; could be a rule change or tool version difference rather than a code fix.
+
+Webhooks support retries with linear backoff (configurable `retries` field, default 2). Retries on 5xx and 429; immediate failure on other 4xx.
 
 Modules marked `sensitivity: high` have their event data redacted in hook payloads.
 
@@ -217,7 +222,7 @@ Modules marked `sensitivity: high` have their event data redacted in hook payloa
 |---------|-------------|
 | `scanner init` | Create a starter `scanner.yaml` |
 | `scanner scan` | Run all modules (or `--module`, `scan <pipeline>`) |
-| `scanner findings` | List findings (`--status open\|fixed\|all`, `--severity`, `--module`) |
+| `scanner findings` | List findings (`--status open\|fixed\|absent\|all`, `--severity`, `--module`) |
 | `scanner artifacts` | List stored artifacts |
 | `scanner snapshots` | List analysis snapshots |
 | `scanner manifest` | Generate a compact manifest from latest snapshot |
@@ -225,6 +230,7 @@ Modules marked `sensitivity: high` have their event data redacted in hook payloa
 | `scanner chunks` | Show how the target decomposes into chunks |
 | `scanner import` | Import external results (SARIF, JSON) |
 | `scanner export` | Export findings to a file (`-o file.json\|.sarif\|.csv`) |
+| `scanner findings diff` | Compare findings between snapshots (`--format text\|json`) |
 | `scanner gc` | Clean up old snapshots (`--keep`, `--dry-run`) |
 | `scanner config show` | Print resolved configuration |
 | `scanner config validate` | Validate configuration |
@@ -242,6 +248,12 @@ scanner import --source custom-tool --kind json findings.json
 
 JSON import accepts a bare array of findings or `{"findings": [...]}`. Both SARIF and JSON imports extract findings into the store; other formats are stored as artifacts only.
 
+Import is idempotent and safe to run repeatedly (e.g., on every CI build). Re-importing the same file is a no-op. When findings change between imports:
+
+- **New findings** are tracked with `finding.new` hooks.
+- **Disappeared findings** are marked `absent` (not `fixed`) with `finding.absent` hooks — the tool stopped reporting them, but the reason is unknown.
+- **FirstSeen** timestamps are preserved across re-imports.
+
 **Export** findings to a file (format auto-detected from extension):
 
 ```bash
@@ -249,7 +261,7 @@ scanner export -o findings.json                    # JSON
 scanner export -o results.sarif                    # SARIF 2.1.0
 scanner export -o report.csv                       # CSV
 scanner export -o findings.json --severity high    # filtered
-scanner export -o findings.json --status all       # include fixed
+scanner export -o findings.json --status all       # include fixed/absent
 ```
 
 ## Development
