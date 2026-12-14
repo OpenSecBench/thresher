@@ -3,10 +3,13 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/opensecbench/thresher/internal/config"
@@ -182,6 +185,11 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 
 	if e.Store != nil {
 		e.reconcileFindings(ctx, target, moduleName, spec.Scope == "chunk", chunks, &combined)
+		if len(combined.Findings) > 0 {
+			if digest, err := e.storeFindingsDigest(ctx, target, moduleName, combined.Findings); err == nil {
+				combined.Artifacts = append(combined.Artifacts, digest)
+			}
+		}
 	}
 
 	snap := e.buildSnapshot(target, chunks, moduleName, &combined, myInputArtifacts)
@@ -377,6 +385,41 @@ func hashFindings(findings []core.Finding) string {
 	return fmt.Sprintf("%x", h.Sum(nil))[:32]
 }
 
+type findingDigestEntry struct {
+	RuleID   string        `json:"rule_id"`
+	Severity core.Severity `json:"severity"`
+	Title    string        `json:"title"`
+	File     string        `json:"file,omitempty"`
+	Line     int           `json:"line,omitempty"`
+}
+
+func (e *Engine) storeFindingsDigest(ctx context.Context, target core.Target, moduleName string, findings []core.Finding) (core.Artifact, error) {
+	entries := make([]findingDigestEntry, len(findings))
+	for i, f := range findings {
+		entries[i] = findingDigestEntry{
+			RuleID:   f.RuleID,
+			Severity: f.Severity,
+			Title:    f.Title,
+		}
+		if f.Location != nil {
+			entries[i].File = f.Location.File
+			entries[i].Line = f.Location.StartLine
+		}
+	}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return core.Artifact{}, err
+	}
+	meta := core.Artifact{
+		Kind:      "findings-digest",
+		Source:    core.FormatSource(core.SourceModule, moduleName),
+		Target:    target.Name,
+		Ref:       target.Ref,
+		CreatedAt: time.Now(),
+	}
+	return e.Store.WriteArtifact(ctx, meta, io.NopCloser(strings.NewReader(string(data))))
+}
+
 func hashInputArtifacts(arts []core.Artifact) string {
 	if len(arts) == 0 {
 		return ""
@@ -507,16 +550,21 @@ func (e *Engine) inputsChanged(ctx context.Context, target core.Target, moduleNa
 	if e.Store == nil {
 		return true
 	}
-	snap, err := e.Store.GetLatestSnapshot(ctx, target.Name)
+	snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{
+		Target: target.Name, Ref: target.Ref, Limit: 10,
+	})
 	if err != nil {
 		return true
 	}
-	prev, ok := snap.Provenance[moduleName]
-	if !ok {
-		return true
+	for _, snap := range snaps {
+		prev, ok := snap.Provenance[moduleName]
+		if !ok {
+			continue
+		}
+		currentHash := hashInputArtifacts(currentInputs)
+		return currentHash != prev.InputFindingsHash
 	}
-	currentHash := hashInputArtifacts(currentInputs)
-	return currentHash != prev.InputFindingsHash
+	return true
 }
 
 func (e *Engine) fireHook(ctx context.Context, event core.Event, eventLabels map[string]string) {

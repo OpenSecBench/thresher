@@ -312,8 +312,8 @@ fi
 	if len(results[0].Findings) != 1 {
 		t.Fatalf("sast: expected 1 finding, got %d", len(results[0].Findings))
 	}
-	if len(results[0].Artifacts) != 1 {
-		t.Fatalf("sast: expected 1 artifact, got %d", len(results[0].Artifacts))
+	if len(results[0].Artifacts) != 2 {
+		t.Fatalf("sast: expected 2 artifacts (1 explicit + 1 findings digest), got %d", len(results[0].Artifacts))
 	}
 
 	// Downstream should produce finding with relations and custom status

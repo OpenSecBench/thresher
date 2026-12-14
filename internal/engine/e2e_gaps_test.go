@@ -124,17 +124,17 @@ echo "{\"type\":\"finding\",\"finding\":{\"rule_id\":\"check-r1\",\"severity\":\
 	if results[1].ModuleName != "check" {
 		t.Errorf("expected check second, got %s", results[1].ModuleName)
 	}
-	if len(results[0].Artifacts) != 1 {
-		t.Errorf("gen should produce 1 artifact, got %d", len(results[0].Artifacts))
+	if len(results[0].Artifacts) != 2 {
+		t.Errorf("gen should produce 2 artifacts (1 explicit + 1 findings digest), got %d", len(results[0].Artifacts))
 	}
 	found := false
 	for _, f := range results[1].Findings {
-		if strings.Contains(f.Title, "1 artifacts") {
+		if strings.Contains(f.Title, "2 artifacts") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("check should have received 1 artifact, findings: %v", results[1].Findings)
+		t.Errorf("check should have received 2 artifacts (1 explicit + 1 findings digest), findings: %v", results[1].Findings)
 	}
 }
 
