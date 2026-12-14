@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/opensecbench/thresher/internal/llm"
 )
@@ -55,6 +57,7 @@ func (t *ExecTool) Definition() llm.ToolDef {
 func (t *ExecTool) Execute(ctx context.Context, input json.RawMessage) (string, error) {
 	cmd := exec.CommandContext(ctx, t.command)
 	cmd.Stdin = bytes.NewReader(input)
+	cmd.Env = filteredEnv()
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -72,4 +75,51 @@ func (t *ExecTool) Execute(ctx context.Context, input json.RawMessage) (string, 
 		out = out[:maxReadBytes] + "\n... (truncated)"
 	}
 	return out, nil
+}
+
+var sensitiveEnvPrefixes = []string{
+	"ANTHROPIC_API_KEY",
+	"OPENAI_API_KEY",
+	"AWS_SECRET_ACCESS_KEY",
+	"AWS_SESSION_TOKEN",
+	"GITHUB_TOKEN",
+	"GH_TOKEN",
+	"GITLAB_TOKEN",
+	"AZURE_",
+	"GCP_",
+	"GOOGLE_APPLICATION_CREDENTIALS",
+	"DATABASE_URL",
+	"DB_PASSWORD",
+	"SECRET_",
+	"TOKEN_",
+	"_SECRET",
+	"_TOKEN",
+	"_KEY",
+	"_PASSWORD",
+	"_CREDENTIALS",
+}
+
+func filteredEnv() []string {
+	var filtered []string
+	for _, entry := range os.Environ() {
+		k, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		upper := strings.ToUpper(k)
+		if isSensitiveEnvVar(upper) {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	return filtered
+}
+
+func isSensitiveEnvVar(upper string) bool {
+	for _, prefix := range sensitiveEnvPrefixes {
+		if strings.HasPrefix(upper, prefix) || strings.HasSuffix(upper, prefix) {
+			return true
+		}
+	}
+	return false
 }

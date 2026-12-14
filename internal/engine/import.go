@@ -109,16 +109,16 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 		importSource := core.FormatSource(core.SourceImport, fileSource)
 
 		if e.HookBus != nil && fileSource != "" {
-			for _, f := range findings {
-				if f.Source != "" && f.Source != fileSource && f.Source != importSource {
-					for _, mod := range e.Config.Modules {
-						if mod.Sensitivity == "high" && mod.Name == f.Source {
-							e.HookBus.SetSensitivity(fileSource, true)
-							break
-						}
-					}
+			sensitive := false
+			for _, mod := range e.Config.Modules {
+				if mod.Sensitivity == "high" {
+					sensitive = true
 					break
 				}
+			}
+			if sensitive {
+				e.HookBus.SetSensitivity(fileSource, true)
+				e.HookBus.SetSensitivity(importSource, true)
 			}
 		}
 

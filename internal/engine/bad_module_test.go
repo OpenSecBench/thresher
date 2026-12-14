@@ -76,8 +76,11 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"info","title":"v
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.Status != core.StatusError {
-		t.Errorf("expected StatusError for invalid JSON, got %s", result.Status)
+	if result.Status != core.StatusSuccess {
+		t.Errorf("expected StatusSuccess (bad lines skipped), got %s", result.Status)
+	}
+	if len(result.Findings) != 1 {
+		t.Errorf("expected 1 finding (valid line parsed despite bad lines), got %d", len(result.Findings))
 	}
 }
 

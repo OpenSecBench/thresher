@@ -71,6 +71,10 @@ func (s *FSStore) snapshotsDir(target string) string {
 // --- Artifacts ---
 
 func (s *FSStore) WriteArtifact(_ context.Context, meta core.Artifact, content io.Reader) (core.Artifact, error) {
+	if strings.ContainsAny(meta.ID, "/\\") || strings.Contains(meta.ID, "..") {
+		return meta, fmt.Errorf("invalid artifact ID %q: contains path separator or traversal", meta.ID)
+	}
+
 	dir := s.artifactsDir(meta.Target)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return meta, fmt.Errorf("create artifacts dir: %w", err)

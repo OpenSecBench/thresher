@@ -21,7 +21,7 @@ func TestValidateWebhookURL_Valid(t *testing.T) {
 		"http://203.0.113.1/webhook",
 	}
 	for _, u := range valid {
-		if err := validateWebhookURL(u); err != nil {
+		if _, err := validateWebhookURL(u); err != nil {
 			t.Errorf("expected valid URL %q, got error: %v", u, err)
 		}
 	}
@@ -37,7 +37,7 @@ func TestValidateWebhookURL_Localhost(t *testing.T) {
 		"http://[::1]/hook",
 	}
 	for _, u := range cases {
-		err := validateWebhookURL(u)
+		_, err := validateWebhookURL(u)
 		if err == nil {
 			t.Errorf("expected error for localhost URL %q", u)
 			continue
@@ -55,7 +55,7 @@ func TestValidateWebhookURL_PrivateIP(t *testing.T) {
 		"http://172.16.0.1/hook",
 	}
 	for _, u := range cases {
-		err := validateWebhookURL(u)
+		_, err := validateWebhookURL(u)
 		if err == nil {
 			t.Errorf("expected error for private IP URL %q", u)
 			continue
@@ -67,7 +67,7 @@ func TestValidateWebhookURL_PrivateIP(t *testing.T) {
 }
 
 func TestValidateWebhookURL_MetadataEndpoint(t *testing.T) {
-	err := validateWebhookURL("http://169.254.169.254/latest/meta-data/")
+	_, err := validateWebhookURL("http://169.254.169.254/latest/meta-data/")
 	if err == nil {
 		t.Fatal("expected error for cloud metadata endpoint")
 	}
@@ -79,7 +79,7 @@ func TestValidateWebhookURL_MetadataEndpoint(t *testing.T) {
 }
 
 func TestValidateWebhookURL_LinkLocal(t *testing.T) {
-	err := validateWebhookURL("http://169.254.1.1/hook")
+	_, err := validateWebhookURL("http://169.254.1.1/hook")
 	if err == nil {
 		t.Fatal("expected error for link-local IP")
 	}
@@ -93,7 +93,7 @@ func TestValidateWebhookURL_BadScheme(t *testing.T) {
 		"gopher://example.com",
 	}
 	for _, u := range cases {
-		err := validateWebhookURL(u)
+		_, err := validateWebhookURL(u)
 		if err == nil {
 			t.Errorf("expected error for scheme in %q", u)
 			continue
@@ -105,7 +105,7 @@ func TestValidateWebhookURL_BadScheme(t *testing.T) {
 }
 
 func TestValidateWebhookURL_NoHost(t *testing.T) {
-	err := validateWebhookURL("http:///hook")
+	_, err := validateWebhookURL("http:///hook")
 	if err == nil {
 		t.Fatal("expected error for missing host")
 	}
@@ -115,7 +115,7 @@ func TestValidateWebhookURL_NoHost(t *testing.T) {
 }
 
 func TestValidateWebhookURL_InvalidURL(t *testing.T) {
-	err := validateWebhookURL("://not-a-url")
+	_, err := validateWebhookURL("://not-a-url")
 	if err == nil {
 		t.Fatal("expected error for invalid URL")
 	}

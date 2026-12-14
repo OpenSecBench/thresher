@@ -1,6 +1,11 @@
 package llm
 
-import "fmt"
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"strings"
+)
 
 type ProviderConfig struct {
 	Type       string `yaml:"type" json:"type"`
@@ -22,6 +27,46 @@ func (c *ProviderConfig) Validate() error {
 	}
 	if (c.Type == "anthropic" || c.Type == "openai") && c.APIKeyEnv == "" {
 		return fmt.Errorf("api_key_env is required for %s providers", c.Type)
+	}
+	if c.Endpoint != "" {
+		if err := ValidateEndpointURL(c.Endpoint); err != nil {
+			return fmt.Errorf("endpoint: %w", err)
+		}
+	}
+	return nil
+}
+
+func ValidateEndpointURL(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("endpoint must use http or https scheme, got %q", u.Scheme)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return fmt.Errorf("endpoint URL has no host")
+	}
+	if strings.EqualFold(host, "localhost") {
+		return fmt.Errorf("endpoint must not target localhost")
+	}
+
+	ips, err := net.LookupHost(host)
+	if err != nil {
+		return nil
+	}
+	for _, ipStr := range ips {
+		ip := net.ParseIP(ipStr)
+		if ip == nil {
+			continue
+		}
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+			return fmt.Errorf("endpoint resolves to non-public address %s", ipStr)
+		}
+		if ip.Equal(net.IPv4(169, 254, 169, 254)) {
+			return fmt.Errorf("endpoint resolves to cloud metadata address")
+		}
 	}
 	return nil
 }

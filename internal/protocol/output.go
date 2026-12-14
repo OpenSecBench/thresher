@@ -3,7 +3,6 @@ package protocol
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 
@@ -103,6 +102,7 @@ func ParseNDJSON(r io.Reader, handler MessageHandler) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 10*1024*1024)
 
+	var parseErrors int
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if len(line) == 0 {
@@ -111,7 +111,8 @@ func ParseNDJSON(r io.Reader, handler MessageHandler) error {
 
 		var msg OutputMessage
 		if err := json.Unmarshal(line, &msg); err != nil {
-			return fmt.Errorf("parse output line: %w", err)
+			parseErrors++
+			continue
 		}
 
 		if err := handler(msg); err != nil {
@@ -119,5 +120,11 @@ func ParseNDJSON(r io.Reader, handler MessageHandler) error {
 		}
 	}
 
-	return scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if parseErrors > 0 {
+		slog.Warn("skipped malformed NDJSON output lines", "count", parseErrors)
+	}
+	return nil
 }

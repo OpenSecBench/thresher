@@ -2,9 +2,7 @@ package engine
 
 import (
 	"context"
-	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,10 +72,6 @@ func TestParallel_ChunksSequentialByDefault(t *testing.T) {
 		"b/file.go": "package b",
 	})
 
-	var peak atomic.Int32
-	var running atomic.Int32
-
-	// Track max concurrency in a file the module reads.
 	modPath := writeModule(t, "tracker", `
 echo '{"type":"finding","finding":{"rule_id":"r1","severity":"low","title":"ok"}}'
 echo '{"type":"summary"}'
@@ -96,7 +90,6 @@ echo '{"type":"summary"}'
 	cfg.Target.Name = filepath.Base(dir)
 	cfg.Store.Path = storeDir
 	cfg.Chunking.Strategy = "by-directory"
-	// No concurrency set → defaults to 1
 
 	eng := New(cfg, store)
 	eng.Registry = fs.NewFileRegistry(storeDir)
@@ -105,10 +98,6 @@ echo '{"type":"summary"}'
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Not really testable without process-level concurrency tracking, but
-	// at minimum it shouldn't crash.
-	_ = peak
-	_ = running
 }
 
 // --- Parallel pipeline module execution ---
@@ -330,6 +319,3 @@ echo '{"type":"summary"}'
 `)
 }
 
-func init() {
-	_ = os.MkdirAll
-}

@@ -154,41 +154,89 @@ func runExec(ctx context.Context, spec core.HookSpec, event core.Event, payload 
 
 var webhookClient = &http.Client{
 	Timeout: 30 * time.Second,
+	Transport: &http.Transport{
+		DialContext: safeDialContext,
+	},
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
 }
 
-func validateWebhookURL(rawURL string) error {
+func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupHost(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	for _, ipStr := range ips {
+		ip := net.ParseIP(ipStr)
+		if ip != nil {
+			if err := checkIP(ip); err != nil {
+				return nil, fmt.Errorf("webhook blocked: %s resolves to %s: %w", host, ipStr, err)
+			}
+		}
+	}
+	var dialer net.Dialer
+	for _, ipStr := range ips {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ipStr, port))
+		if err == nil {
+			return conn, nil
+		}
+	}
+	return nil, fmt.Errorf("webhook: all addresses for %s failed", host)
+}
+
+func validateWebhookURL(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return fmt.Errorf("invalid URL: %w", err)
+		return "", fmt.Errorf("invalid URL: %w", err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Errorf("webhook URL must use http or https scheme, got %q", u.Scheme)
+		return "", fmt.Errorf("webhook URL must use http or https scheme, got %q", u.Scheme)
 	}
 	host := u.Hostname()
 	if host == "" {
-		return fmt.Errorf("webhook URL has no host")
+		return "", fmt.Errorf("webhook URL has no host")
 	}
 	if strings.EqualFold(host, "localhost") {
-		return fmt.Errorf("webhook URL must not target localhost")
+		return "", fmt.Errorf("webhook URL must not target localhost")
 	}
 
 	ips, err := net.LookupHost(host)
 	if err != nil {
-		return fmt.Errorf("webhook URL: cannot resolve host %q: %w", host, err)
+		return "", fmt.Errorf("webhook URL: cannot resolve host %q: %w", host, err)
 	}
+	var validIP string
 	for _, ipStr := range ips {
 		ip := net.ParseIP(ipStr)
 		if ip == nil {
 			continue
 		}
 		if err := checkIP(ip); err != nil {
-			return fmt.Errorf("webhook URL resolves to blocked address %s: %w", ipStr, err)
+			return "", fmt.Errorf("webhook URL resolves to blocked address %s: %w", ipStr, err)
+		}
+		if validIP == "" {
+			validIP = ipStr
 		}
 	}
-	return nil
+	if validIP == "" {
+		return "", fmt.Errorf("webhook URL: no valid IP addresses for host %q", host)
+	}
+
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	pinned := *u
+	pinned.Host = net.JoinHostPort(validIP, port)
+	return pinned.String(), nil
 }
 
 func checkIP(ip net.IP) error {
@@ -211,9 +259,13 @@ func checkIP(ip net.IP) error {
 }
 
 func runWebhook(ctx context.Context, spec core.HookSpec, payload []byte) (Result, error) {
-	if err := validateWebhookURL(spec.URL); err != nil {
+	pinnedURL, err := validateWebhookURL(spec.URL)
+	if err != nil {
 		return Result{Hook: spec.Name, Error: err.Error()}, nil
 	}
+
+	origURL, _ := url.Parse(spec.URL)
+	origHost := origURL.Host
 
 	maxRetries := spec.Retries
 	if maxRetries <= 0 {
@@ -233,10 +285,11 @@ func runWebhook(ctx context.Context, spec core.HookSpec, payload []byte) (Result
 			}
 		}
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, spec.URL, bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, pinnedURL, bytes.NewReader(payload))
 		if err != nil {
 			return Result{Hook: spec.Name}, fmt.Errorf("create request: %w", err)
 		}
+		req.Host = origHost
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", "thresher-hook/1.0")
 

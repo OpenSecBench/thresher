@@ -58,6 +58,11 @@ func (t *findRefsTool) Execute(_ context.Context, input json.RawMessage) (string
 		return "", fmt.Errorf("resolve target: %w", err)
 	}
 
+	realTarget, err := filepath.EvalSymlinks(absTarget)
+	if err != nil {
+		realTarget = absTarget
+	}
+
 	extSet := make(map[string]bool)
 	for _, ext := range in.FileExtensions {
 		if !strings.HasPrefix(ext, ".") {
@@ -76,14 +81,24 @@ func (t *findRefsTool) Execute(_ context.Context, input json.RawMessage) (string
 		if err != nil || info.IsDir() {
 			return nil
 		}
-		if len(extSet) > 0 && !extSet[filepath.Ext(path)] {
+
+		realPath, symErr := filepath.EvalSymlinks(path)
+		if symErr != nil {
 			return nil
 		}
-		if info.Size() > 1024*1024 {
+		if !strings.HasPrefix(realPath, realTarget+string(filepath.Separator)) && realPath != realTarget {
 			return nil
 		}
 
-		f, err := os.Open(path)
+		if len(extSet) > 0 && !extSet[filepath.Ext(path)] {
+			return nil
+		}
+		fi, statErr := os.Stat(realPath)
+		if statErr != nil || fi.Size() > 1024*1024 {
+			return nil
+		}
+
+		f, err := os.Open(realPath)
 		if err != nil {
 			return nil
 		}

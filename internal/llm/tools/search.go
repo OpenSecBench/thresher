@@ -72,6 +72,11 @@ func (t *searchTool) Execute(_ context.Context, input json.RawMessage) (string, 
 	var results []string
 	truncated := false
 
+	realTarget, err := filepath.EvalSymlinks(absTarget)
+	if err != nil {
+		realTarget = absTarget
+	}
+
 	walkErr := filepath.Walk(absTarget, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil
@@ -79,6 +84,14 @@ func (t *searchTool) Execute(_ context.Context, input json.RawMessage) (string, 
 		if len(results) >= maxResults {
 			truncated = true
 			return filepath.SkipAll
+		}
+
+		realPath, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil
+		}
+		if !strings.HasPrefix(realPath, realTarget+string(filepath.Separator)) && realPath != realTarget {
+			return nil
 		}
 
 		relPath, _ := filepath.Rel(absTarget, path)
@@ -93,11 +106,12 @@ func (t *searchTool) Execute(_ context.Context, input json.RawMessage) (string, 
 			}
 		}
 
-		if info.Size() > 1024*1024 {
+		fi, err := os.Stat(realPath)
+		if err != nil || fi.Size() > 1024*1024 {
 			return nil
 		}
 
-		f, err := os.Open(path)
+		f, err := os.Open(realPath)
 		if err != nil {
 			return nil
 		}

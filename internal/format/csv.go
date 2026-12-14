@@ -27,18 +27,29 @@ func (f *CSVFormatter) FormatFindingList(findings []core.Finding) error {
 			}
 		}
 		w.Write([]string{
-			finding.ID,
-			finding.RuleID,
+			escapeCSVCell(finding.ID),
+			escapeCSVCell(finding.RuleID),
 			string(finding.Severity),
-			finding.Title,
-			file,
+			escapeCSVCell(finding.Title),
+			escapeCSVCell(file),
 			startLine,
-			finding.Source,
+			escapeCSVCell(finding.Source),
 			string(finding.Status),
 		})
 	}
 
 	return w.Error()
+}
+
+func escapeCSVCell(s string) string {
+	if len(s) == 0 {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
 }
 
 func itoa(n int) string {

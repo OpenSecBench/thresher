@@ -79,19 +79,22 @@ func TestParseNDJSON_BlankLines(t *testing.T) {
 }
 
 func TestParseNDJSON_InvalidJSON(t *testing.T) {
-	_, err := collect("not json\n")
-	if err == nil {
-		t.Fatal("expected error for invalid JSON")
+	msgs, err := collect("not json\n")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(err.Error(), "parse output line") {
-		t.Errorf("expected parse error, got: %v", err)
+	if len(msgs) != 0 {
+		t.Errorf("expected 0 messages for invalid JSON, got %d", len(msgs))
 	}
 }
 
 func TestParseNDJSON_TruncatedJSON(t *testing.T) {
-	_, err := collect(`{"type":"finding","finding":{"rule_id":"x"` + "\n")
-	if err == nil {
-		t.Fatal("expected error for truncated JSON")
+	msgs, err := collect(`{"type":"finding","finding":{"rule_id":"x"` + "\n")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(msgs) != 0 {
+		t.Errorf("expected 0 messages for truncated JSON, got %d", len(msgs))
 	}
 }
 
@@ -191,11 +194,11 @@ not json
 		msgs = append(msgs, msg)
 		return nil
 	})
-	if err == nil {
-		t.Fatal("expected error for invalid JSON line")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(msgs) != 1 {
-		t.Errorf("expected 1 message before error, got %d", len(msgs))
+	if len(msgs) != 2 {
+		t.Errorf("expected 2 messages (bad line skipped), got %d", len(msgs))
 	}
 }
 

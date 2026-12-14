@@ -188,9 +188,12 @@ cat > /dev/null
 echo "not valid json"
 `)
 	chunker := NewChunker(core.ChunkerSpec{Command: script})
-	_, err := chunker.Chunk(context.Background(), core.Target{Path: dir, Name: "test"})
-	if err == nil {
-		t.Fatal("expected error for invalid chunker output")
+	chunks, err := chunker.Chunk(context.Background(), core.Target{Path: dir, Name: "test"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(chunks) != 0 {
+		t.Errorf("expected 0 chunks for invalid output, got %d", len(chunks))
 	}
 }
 

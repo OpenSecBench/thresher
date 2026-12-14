@@ -106,7 +106,30 @@ func loadPromptText(cfg *PromptConfig, configDir string) (string, error) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(configDir, path)
 	}
-	data, err := os.ReadFile(path)
+
+	absConfig, err := filepath.Abs(configDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve config dir: %w", err)
+	}
+	realConfig, err := filepath.EvalSymlinks(absConfig)
+	if err != nil {
+		realConfig = absConfig
+	}
+
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve prompt file path: %w", err)
+	}
+	realPath, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve prompt file %s: %w", cfg.SystemFile, err)
+	}
+
+	if !strings.HasPrefix(realPath, realConfig+string(filepath.Separator)) && realPath != realConfig {
+		return "", fmt.Errorf("system_file %q escapes config directory", cfg.SystemFile)
+	}
+
+	data, err := os.ReadFile(realPath)
 	if err != nil {
 		return "", fmt.Errorf("read prompt file %s: %w", cfg.SystemFile, err)
 	}
