@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opensecbench/thresher/internal/config"
 	"github.com/opensecbench/thresher/internal/core"
 	"github.com/opensecbench/thresher/internal/protocol"
 )
@@ -30,6 +31,8 @@ type RunOpts struct {
 	ChangedFiles   []string
 	AllChanged     bool
 	ArtifactsDir   string
+	EffectiveTags  map[string]string
+	TagPolicy      *config.TagPolicy
 }
 
 func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Target, chunk *core.Chunk, opts *RunOpts) (*core.ModuleResult, error) {
@@ -46,12 +49,20 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 		}
 	}
 
+	var effectiveTags map[string]string
+	var tagPolicy *config.TagPolicy
+	if opts != nil {
+		effectiveTags = opts.EffectiveTags
+		tagPolicy = opts.TagPolicy
+	}
+
 	input := protocol.ExecInput{
 		Version:        "1",
 		Context:        protocol.ContextModule,
 		Target:         target,
 		Chunk:          chunk,
 		Config:         spec.Config,
+		Tags:           effectiveTags,
 		ArtifactsDir:   artifactsDir,
 		InputArtifacts: inputArtifacts,
 		Cache:          cacheInfo,
@@ -109,6 +120,19 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 		return result, nil
 	}
 
+	scope := spec.Scope
+	if scope == "" {
+		scope = "target"
+	}
+	engineTags := map[string]string{
+		"thresher.source": spec.Name,
+		"thresher.scope":  scope,
+	}
+	if chunk != nil {
+		engineTags["thresher.chunk"] = chunk.Name
+	}
+	baseTags := config.MergeTags(effectiveTags, engineTags)
+
 	now := time.Now()
 	parseErr := protocol.ParseNDJSON(&stdout, protocol.FilteredHandler(protocol.ContextModule, func(msg protocol.OutputMessage) error {
 		switch msg.Type {
@@ -129,10 +153,20 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 				if chunk != nil {
 					f.Metadata["chunk"] = chunk.Name
 				}
+				if tagPolicy != nil {
+					f.Tags = tagPolicy.Merge(baseTags, f.Tags)
+				} else {
+					f.Tags = config.MergeTags(baseTags, f.Tags)
+				}
 				result.Findings = append(result.Findings, f)
 			}
 		case protocol.MsgArtifact:
 			if msg.Artifact != nil {
+				if tagPolicy != nil {
+					msg.Artifact.Tags = tagPolicy.Merge(baseTags, msg.Artifact.Tags)
+				} else {
+					msg.Artifact.Tags = config.MergeTags(baseTags, msg.Artifact.Tags)
+				}
 				art, err := r.storeArtifact(ctx, spec, target, chunk, msg.Artifact, now)
 				if err != nil {
 					return fmt.Errorf("store artifact: %w", err)

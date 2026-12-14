@@ -9,10 +9,10 @@ const (
 )
 
 type Target struct {
-	Kind     TargetKind        `json:"kind" yaml:"kind"`
-	Name     string            `json:"name" yaml:"name"`
-	Path     string            `json:"path" yaml:"path"`
-	Remote   string            `json:"remote,omitempty" yaml:"remote,omitempty"`
-	Ref      string            `json:"ref,omitempty" yaml:"ref,omitempty"`
-	Metadata map[string]string `json:"metadata,omitempty" yaml:"metadata,omitempty"`
+	Kind   TargetKind        `json:"kind" yaml:"kind"`
+	Name   string            `json:"name" yaml:"name"`
+	Path   string            `json:"path" yaml:"path"`
+	Remote string            `json:"remote,omitempty" yaml:"remote,omitempty"`
+	Ref    string            `json:"ref,omitempty" yaml:"ref,omitempty"`
+	Tags   map[string]string `json:"tags,omitempty" yaml:"tags,omitempty"`
 }

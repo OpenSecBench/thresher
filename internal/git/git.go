@@ -97,10 +97,10 @@ func DetectTarget(path string) core.Target {
 		t.Remote = remote
 	}
 	if branch, err := CurrentBranch(path); err == nil && branch != "" {
-		if t.Metadata == nil {
-			t.Metadata = map[string]string{}
+		if t.Tags == nil {
+			t.Tags = map[string]string{}
 		}
-		t.Metadata["branch"] = branch
+		t.Tags["branch"] = branch
 	}
 
 	return t

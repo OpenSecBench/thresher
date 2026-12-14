@@ -175,6 +175,9 @@ func (s *FSStore) ListArtifacts(_ context.Context, q core.ArtifactQuery) ([]core
 			if q.Kind != "" && a.Kind != q.Kind {
 				continue
 			}
+			if !matchTags(a.Tags, q.Tags) {
+				continue
+			}
 			results = append(results, a)
 			if q.Limit > 0 && len(results) >= q.Limit {
 				return results, nil
@@ -298,6 +301,9 @@ func (s *FSStore) ListFindings(_ context.Context, q core.FindingQuery) ([]core.F
 				if !found {
 					continue
 				}
+			}
+			if !matchTags(f.Tags, q.Tags) {
+				continue
 			}
 			results = append(results, f)
 			if q.Limit > 0 && len(results) >= q.Limit {
@@ -533,6 +539,19 @@ func readJSON[T any](path string) (T, error) {
 		return v, err
 	}
 	return v, nil
+}
+
+func matchTags(actual, required map[string]string) bool {
+	for k, v := range required {
+		av, ok := actual[k]
+		if !ok {
+			return false
+		}
+		if v != "" && av != v {
+			return false
+		}
+	}
+	return true
 }
 
 func listSubdirs(dir string) ([]string, error) {

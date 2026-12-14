@@ -11,23 +11,25 @@ import (
 )
 
 type Config struct {
-	Target    TargetConfig          `yaml:"target"`
-	Targets   []TargetConfig        `yaml:"targets,omitempty"`
-	Store     StoreConfig           `yaml:"store,omitempty"`
-	Chunking  core.ChunkerSpec      `yaml:"chunking,omitempty"`
-	Cache     CacheConfig           `yaml:"cache,omitempty"`
-	Modules   []core.ModuleSpec     `yaml:"modules"`
-	Pipelines []PipelineSpec        `yaml:"pipelines,omitempty"`
-	Hooks     []core.HookSpec       `yaml:"hooks,omitempty"`
-	Defaults  DefaultsConfig        `yaml:"defaults,omitempty"`
+	Target     TargetConfig          `yaml:"target"`
+	Targets    []TargetConfig        `yaml:"targets,omitempty"`
+	Store      StoreConfig           `yaml:"store,omitempty"`
+	Chunking   core.ChunkerSpec      `yaml:"chunking,omitempty"`
+	Cache      CacheConfig           `yaml:"cache,omitempty"`
+	Modules    []core.ModuleSpec     `yaml:"modules"`
+	Pipelines  []PipelineSpec        `yaml:"pipelines,omitempty"`
+	Hooks      []core.HookSpec       `yaml:"hooks,omitempty"`
+	Defaults   DefaultsConfig        `yaml:"defaults,omitempty"`
+	FrozenTags []string              `yaml:"frozen_tags,omitempty"`
 }
 
 type TargetConfig struct {
-	Path   string `yaml:"path"`
-	Name   string `yaml:"name,omitempty"`
-	Remote string `yaml:"remote,omitempty"`
-	Ref    string `yaml:"ref,omitempty"`
-	Kind   string `yaml:"kind,omitempty"`
+	Path   string            `yaml:"path"`
+	Name   string            `yaml:"name,omitempty"`
+	Remote string            `yaml:"remote,omitempty"`
+	Ref    string            `yaml:"ref,omitempty"`
+	Kind   string            `yaml:"kind,omitempty"`
+	Tags   map[string]string `yaml:"tags,omitempty"`
 }
 
 type StoreConfig struct {
@@ -47,8 +49,9 @@ type CacheConfig struct {
 }
 
 type PipelineSpec struct {
-	Name    string   `yaml:"name"`
-	Modules []string `yaml:"modules"`
+	Name    string            `yaml:"name"`
+	Modules []string          `yaml:"modules"`
+	Tags    map[string]string `yaml:"tags,omitempty"`
 }
 
 type DefaultsConfig struct {
@@ -218,7 +221,12 @@ func (c *Config) ResolveTarget() core.Target {
 		Path:   c.Target.Path,
 		Remote: c.Target.Remote,
 		Ref:    c.Target.Ref,
+		Tags:   c.Target.Tags,
 	}
+}
+
+func (c *Config) TagPolicy() *TagPolicy {
+	return NewTagPolicy(c.FrozenTags)
 }
 
 func (c *Config) IsMultiTarget() bool {
@@ -241,6 +249,7 @@ func (c *Config) ResolveTargets() []core.Target {
 			Path:   tc.Path,
 			Remote: tc.Remote,
 			Ref:    tc.Ref,
+			Tags:   tc.Tags,
 		})
 	}
 	return targets

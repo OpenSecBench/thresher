@@ -28,6 +28,7 @@ type ArtifactQuery struct {
 	Target string
 	Source string
 	Kind   string
+	Tags   map[string]string
 	Limit  int
 }
 
@@ -41,6 +42,7 @@ type FindingQuery struct {
 	TopLevel     bool
 	RelatedTo    string
 	RelationKind RelationKind
+	Tags         map[string]string
 	Limit        int
 }
 

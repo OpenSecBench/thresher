@@ -151,8 +151,8 @@ func TestDetectTarget_DetachedHEAD(t *testing.T) {
 	if target.Ref != ref {
 		t.Errorf("expected ref %s, got %s", ref, target.Ref)
 	}
-	if target.Metadata != nil && target.Metadata["branch"] != "" {
-		t.Errorf("expected empty branch for detached HEAD, got %q", target.Metadata["branch"])
+	if target.Tags != nil && target.Tags["branch"] != "" {
+		t.Errorf("expected empty branch for detached HEAD, got %q", target.Tags["branch"])
 	}
 }
 
@@ -196,10 +196,10 @@ func TestDetectTarget_BranchMetadata(t *testing.T) {
 	run(t, repo, "git", "commit", "-m", "init")
 
 	target := DetectTarget(repo)
-	if target.Metadata == nil {
-		t.Fatal("expected metadata with branch")
+	if target.Tags == nil {
+		t.Fatal("expected tags with branch")
 	}
-	if target.Metadata["branch"] == "" {
-		t.Error("expected non-empty branch name in metadata")
+	if target.Tags["branch"] == "" {
+		t.Error("expected non-empty branch name in tags")
 	}
 }

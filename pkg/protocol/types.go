@@ -11,12 +11,13 @@ const (
 )
 
 type ExecInput struct {
-	Version string         `json:"version"`
-	Context ExecContext     `json:"context"`
-	Target  Target         `json:"target"`
-	Chunk   *Chunk         `json:"chunk,omitempty"`
-	Config  map[string]any `json:"config,omitempty"`
-	Event   *Event         `json:"event,omitempty"`
+	Version string            `json:"version"`
+	Context ExecContext        `json:"context"`
+	Target  Target            `json:"target"`
+	Chunk   *Chunk            `json:"chunk,omitempty"`
+	Config  map[string]any    `json:"config,omitempty"`
+	Event   *Event            `json:"event,omitempty"`
+	Tags    map[string]string `json:"tags,omitempty"`
 
 	ArtifactsDir      string     `json:"artifacts_dir,omitempty"`
 	PreviousArtifacts []Artifact `json:"previous_artifacts,omitempty"`
@@ -39,14 +40,14 @@ type Target struct {
 	Path     string            `json:"path"`
 	Remote   string            `json:"remote,omitempty"`
 	Ref      string            `json:"ref,omitempty"`
-	Metadata map[string]string `json:"metadata,omitempty"`
+	Tags map[string]string `json:"tags,omitempty"`
 }
 
 type Chunk struct {
-	Name     string            `json:"name"`
-	Files    []string          `json:"files"`
-	Hash     string            `json:"hash"`
-	Metadata map[string]string `json:"metadata,omitempty"`
+	Name  string            `json:"name"`
+	Files []string          `json:"files"`
+	Hash  string            `json:"hash"`
+	Tags  map[string]string `json:"tags,omitempty"`
 }
 
 type Artifact struct {
@@ -94,6 +95,7 @@ type FindingOutput struct {
 	Title        string            `json:"title"`
 	Description  string            `json:"description,omitempty"`
 	Location     *Location         `json:"location,omitempty"`
+	Tags         map[string]string `json:"tags,omitempty"`
 	Metadata     map[string]any    `json:"metadata,omitempty"`
 	Status       string            `json:"status,omitempty"`
 	StatusDetail *StatusDetail     `json:"status_detail,omitempty"`

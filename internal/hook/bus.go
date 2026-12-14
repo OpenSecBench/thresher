@@ -12,6 +12,7 @@ type Bus struct {
 	hooks       []core.HookSpec
 	sensitivity map[string]bool
 	target      core.Target
+	eventTags   map[string]string
 	logger      *slog.Logger
 	mu          sync.Mutex
 	results     []Result
@@ -29,6 +30,12 @@ func (b *Bus) SetTarget(target core.Target) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.target = target
+}
+
+func (b *Bus) SetEventTags(tags map[string]string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.eventTags = tags
 }
 
 func (b *Bus) SetSensitivity(module string, sensitive bool) {
@@ -57,7 +64,12 @@ func (b *Bus) Fire(ctx context.Context, event core.Event) []core.Finding {
 			sens[k] = v
 		}
 		target := b.target
+		eventTags := b.eventTags
 		b.mu.Unlock()
+
+		if !matchesTags(h.MatchTags, eventTags) {
+			continue
+		}
 
 		result, err := Run(ctx, h, event, target, sens)
 		if err != nil {
@@ -99,4 +111,20 @@ func matchesEvent(h core.HookSpec, kind core.EventKind) bool {
 		}
 	}
 	return false
+}
+
+func matchesTags(required, actual map[string]string) bool {
+	if len(required) == 0 {
+		return true
+	}
+	for k, v := range required {
+		av, ok := actual[k]
+		if !ok {
+			return false
+		}
+		if v != "" && av != v {
+			return false
+		}
+	}
+	return true
 }

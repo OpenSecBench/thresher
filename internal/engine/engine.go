@@ -94,11 +94,15 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		}
 	}
 
+	tagPolicy := e.Config.TagPolicy()
+	baseTags := config.MergeTags(target.Tags, spec.Tags)
+
 	absStoreDir, _ := filepath.Abs(e.Config.Store.Path)
 	opts := &RunOpts{
 		InputArtifacts: myInputArtifacts,
 		AllChanged:     true,
 		ArtifactsDir:   absStoreDir,
+		TagPolicy:      tagPolicy,
 	}
 
 	var combined core.ModuleResult
@@ -127,6 +131,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 				"chunk", ch.Name,
 				"module", moduleName,
 			)
+			opts.EffectiveTags = config.MergeTags(baseTags, ch.Tags)
 			result, err := e.Runner.Run(ctx, *spec, target, &ch, opts)
 			if err != nil {
 				return nil, fmt.Errorf("run module %s on chunk %s: %w", moduleName, ch.Name, err)
@@ -136,6 +141,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 			mergeResult(&combined, result)
 		}
 	} else {
+		opts.EffectiveTags = baseTags
 		result, err := e.Runner.Run(ctx, *spec, target, nil, opts)
 		if err != nil {
 			return nil, fmt.Errorf("run module %s: %w", moduleName, err)
@@ -189,7 +195,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 						"severity":   string(f.Severity),
 						"title":      f.Title,
 					},
-				})
+				}, f.Tags)
 			}
 		}
 		eventData := map[string]any{
@@ -222,7 +228,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		if err := e.Store.WriteEvent(ctx, scanEvent); err != nil {
 			return nil, fmt.Errorf("write event: %w", err)
 		}
-		e.fireHook(ctx, scanEvent)
+		e.fireHook(ctx, scanEvent, baseTags)
 	}
 
 	if e.Registry != nil && combined.Status != core.StatusError {
@@ -415,10 +421,11 @@ func mergeResult(combined, result *core.ModuleResult) {
 	}
 }
 
-func (e *Engine) fireHook(ctx context.Context, event core.Event) {
+func (e *Engine) fireHook(ctx context.Context, event core.Event, eventTags map[string]string) {
 	if e.HookBus != nil {
 		target := e.Config.ResolveTarget()
 		e.HookBus.SetTarget(target)
+		e.HookBus.SetEventTags(eventTags)
 		hookFindings := e.HookBus.Fire(ctx, event)
 		for _, f := range hookFindings {
 			if f.ID == "" {
@@ -523,7 +530,7 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 					"title":      f.Title,
 					"rule_id":    f.RuleID,
 				},
-			})
+			}, f.Tags)
 		}
 	}
 }

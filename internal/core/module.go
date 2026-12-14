@@ -12,6 +12,7 @@ type ModuleSpec struct {
 	Inputs      []string          `yaml:"inputs,omitempty" json:"inputs,omitempty"`
 	Sensitivity string            `yaml:"sensitivity,omitempty" json:"sensitivity,omitempty"`
 	Config      map[string]any    `yaml:"config,omitempty" json:"config,omitempty"`
+	Tags        map[string]string `yaml:"tags,omitempty" json:"tags,omitempty"`
 }
 
 type RunStatus string
