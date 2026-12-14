@@ -129,7 +129,7 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 		scope = "target"
 	}
 	engineTags := map[string]string{
-		"thresher.source": spec.Name,
+		"thresher.source": core.FormatSource(core.SourceModule, spec.Name),
 		"thresher.scope":  scope,
 	}
 	if chunk != nil {
@@ -143,7 +143,7 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 		case protocol.MsgFinding:
 			if msg.Finding != nil {
 				f := *msg.Finding
-				f.Source = spec.Name
+				f.Source = core.FormatSource(core.SourceModule, spec.Name)
 				if f.Status == "" {
 					f.Status = core.FindingOpen
 				}
@@ -201,7 +201,7 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 func (r *Runner) storeArtifact(ctx context.Context, spec core.ModuleSpec, target core.Target, chunk *core.Chunk, out *protocol.ArtifactOutput, now time.Time) (core.Artifact, error) {
 	meta := core.Artifact{
 		Kind:      out.Kind,
-		Source:    spec.Name,
+		Source:    core.FormatSource(core.SourceModule, spec.Name),
 		Target:    target.Name,
 		Ref:       target.Ref,
 		CreatedAt: now,

@@ -58,7 +58,7 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 
 		art := core.Artifact{
 			Kind:      fileKind,
-			Source:    "import:" + fileSource,
+			Source:    core.FormatSource(core.SourceImport, fileSource),
 			Target:   target.Name,
 			Ref:      target.Ref,
 			CreatedAt: now,
@@ -106,9 +106,11 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 			}
 		}
 
+		importSource := core.FormatSource(core.SourceImport, fileSource)
+
 		if e.HookBus != nil && fileSource != "" {
 			for _, f := range findings {
-				if f.Source != "" && f.Source != fileSource {
+				if f.Source != "" && f.Source != fileSource && f.Source != importSource {
 					for _, mod := range e.Config.Modules {
 						if mod.Sensitivity == "high" && mod.Name == f.Source {
 							e.HookBus.SetSensitivity(fileSource, true)
@@ -132,7 +134,7 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 			findings[i].LastSeen = now
 			findings[i].Status = core.FindingOpen
 			if source != "" || findings[i].Source == "" {
-				findings[i].Source = fileSource
+				findings[i].Source = importSource
 			}
 			if findings[i].ID == "" {
 				findings[i].ID = importFindingID(findings[i], target.Name)

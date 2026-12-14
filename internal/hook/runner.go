@@ -106,7 +106,7 @@ func runExec(ctx context.Context, spec core.HookSpec, event core.Event, payload 
 
 	// Parse stdout for findings and usage (exit ≥2 discards output above)
 	now := time.Now()
-	hookSource := "hook:" + spec.Name
+	hookSource := core.FormatSource(core.SourceHook, spec.Name)
 	moduleSensitive := sensitive[event.Module]
 
 	parseErr := protocol.ParseNDJSON(&stdout, protocol.FilteredHandler(protocol.ContextHook, func(msg protocol.OutputMessage) error {

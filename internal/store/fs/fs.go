@@ -169,7 +169,7 @@ func (s *FSStore) ListArtifacts(_ context.Context, q core.ArtifactQuery) ([]core
 			if err != nil {
 				continue
 			}
-			if q.Source != "" && a.Source != q.Source {
+			if !core.MatchSource(a.Source, q.Source) {
 				continue
 			}
 			if q.Kind != "" && a.Kind != q.Kind {
@@ -253,7 +253,7 @@ func (s *FSStore) ListFindings(_ context.Context, q core.FindingQuery) ([]core.F
 			if err != nil {
 				continue
 			}
-			if q.Source != "" && f.Source != q.Source {
+			if !core.MatchSource(f.Source, q.Source) {
 				continue
 			}
 			if q.Target != "" {

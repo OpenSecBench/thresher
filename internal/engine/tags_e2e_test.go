@@ -64,7 +64,7 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"high","title":"F
 		"criticality":     "high",
 		"type":            "sast",
 		"speed":           "fast",
-		"thresher.source": "gosec",
+		"thresher.source": "module:gosec",
 		"thresher.scope":  "target",
 	}
 	for k, v := range expected {
@@ -185,7 +185,7 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"low","title":"T"
 
 	eng := New(cfg, store)
 	result, _ := eng.RunModule(context.Background(), "honest-mod")
-	if result.Findings[0].Tags["thresher.source"] != "honest-mod" {
+	if result.Findings[0].Tags["thresher.source"] != "module:honest-mod" {
 		t.Errorf("thresher.source should be immutable, got %s", result.Findings[0].Tags["thresher.source"])
 	}
 }

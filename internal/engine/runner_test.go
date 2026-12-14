@@ -56,8 +56,8 @@ EOJSON
 	if f.RuleID != "test-rule" {
 		t.Errorf("expected rule_id test-rule, got %s", f.RuleID)
 	}
-	if f.Source != "test-mod" {
-		t.Errorf("expected source test-mod, got %s", f.Source)
+	if f.Source != "module:test-mod" {
+		t.Errorf("expected source module:test-mod, got %s", f.Source)
 	}
 	if f.Status != core.FindingOpen {
 		t.Errorf("expected status open, got %s", f.Status)

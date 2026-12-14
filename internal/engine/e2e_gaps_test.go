@@ -617,9 +617,9 @@ func TestE2E_Import_EmptySource(t *testing.T) {
 	if len(result.Findings) != 1 {
 		t.Fatalf("expected 1 finding, got %d", len(result.Findings))
 	}
-	// When source is empty, it defaults to the filename
-	if result.Findings[0].Source != "scan-output.json" {
-		t.Errorf("expected source to default to filename, got %q", result.Findings[0].Source)
+	// When source is empty, it defaults to import:filename
+	if result.Findings[0].Source != "import:scan-output.json" {
+		t.Errorf("expected source to default to import:filename, got %q", result.Findings[0].Source)
 	}
 }
 
