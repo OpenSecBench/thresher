@@ -11,6 +11,7 @@ import (
 
 	"github.com/opensecbench/thresher/internal/config"
 	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/git"
 	"github.com/opensecbench/thresher/internal/hook"
 )
 
@@ -361,6 +362,23 @@ func (e *Engine) RunPipeline(ctx context.Context, pipelineName string) ([]core.M
 	return results, nil
 }
 
+func hashFindings(findings []core.Finding) string {
+	if len(findings) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	for _, f := range findings {
+		file := ""
+		line := 0
+		if f.Location != nil {
+			file = f.Location.File
+			line = f.Location.StartLine
+		}
+		fmt.Fprintf(h, "%s:%s:%s:%d\n", f.RuleID, file, f.Severity, line)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))[:32]
+}
+
 func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleName string, result *core.ModuleResult) core.Snapshot {
 	chunkStates := make(map[string]core.ChunkState)
 	for _, ch := range chunks {
@@ -385,20 +403,44 @@ func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleNa
 	now := time.Now()
 	snapID := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%s:%d", target.Name, chunkerCfgHash, treeHash, now.UnixNano()))))
 
+	var commitSHA string
+	if git.IsRepo(target.Path) {
+		commitSHA, _ = git.ResolveRef(target.Path)
+	}
+
+	var baseRef string
+	if e.RunContext != nil {
+		baseRef = e.RunContext.BaseRef
+	}
+
+	var usage *core.Usage
+	if result.Usage.TotalTokens > 0 || result.Usage.InputTokens > 0 {
+		u := result.Usage
+		usage = &u
+	}
+
 	return core.Snapshot{
 		ID:            snapID[:32],
 		Target:        target.Name,
 		Ref:           target.Ref,
+		BaseRef:       baseRef,
+		CommitSHA:     commitSHA,
 		TreeHash:      treeHash,
 		ChunkerConfig: chunkerCfgHash[:32],
 		Chunks:        chunkStates,
 		Artifacts:     artifacts,
 		CreatedAt:     now,
 		Complete:      result.Status != core.StatusError,
-		Provenance: map[string]core.Provenance{
+		RunContext:    e.RunContext,
+		Provenance: map[string]core.ModuleProvenance{
 			moduleName: {
-				Command:   result.ModuleName,
-				Timestamp: now,
+				Command:       result.ModuleName,
+				Timestamp:     now,
+				Status:        result.Status,
+				FindingsCount: len(result.Findings),
+				FindingsHash:  hashFindings(result.Findings),
+				Duration:      result.Duration,
+				Usage:         usage,
 			},
 		},
 	}
