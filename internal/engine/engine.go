@@ -61,16 +61,26 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 
 	target := e.Config.ResolveTarget()
 
+	var myInputArtifacts []core.Artifact
+	for _, depName := range spec.Inputs {
+		if arts, ok := inputArtifacts[depName]; ok {
+			myInputArtifacts = append(myInputArtifacts, arts...)
+		}
+	}
+
 	cacheEnabled := spec.Cache == nil || *spec.Cache
 	if !e.Force && cacheEnabled && spec.Scope != "chunk" && e.Registry != nil && e.Config.Cache.IsEnabled() {
 		changed, _, err := e.Registry.HasChanged(ctx, target, e.Config.Cache.FilePatterns)
 		if err == nil && !changed {
 			lastRun, runErr := e.Registry.GetLastRun(ctx, target.Name, moduleName, target.Ref)
 			if runErr == nil && !lastRun.IsZero() {
-				return &core.ModuleResult{
-					ModuleName: moduleName,
-					Status:     core.StatusSkipped,
-				}, nil
+				if !e.inputsChanged(ctx, target, moduleName, myInputArtifacts) {
+					return &core.ModuleResult{
+						ModuleName: moduleName,
+						Status:     core.StatusSkipped,
+					}, nil
+				}
+				e.log().Info("upstream inputs changed, invalidating cache", "module", moduleName)
 			}
 		}
 	}
@@ -93,13 +103,6 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 	chunks, err := e.Chunker.Chunk(ctx, target)
 	if err != nil {
 		return nil, fmt.Errorf("chunker: %w", err)
-	}
-
-	var myInputArtifacts []core.Artifact
-	for _, depName := range spec.Inputs {
-		if arts, ok := inputArtifacts[depName]; ok {
-			myInputArtifacts = append(myInputArtifacts, arts...)
-		}
 	}
 
 	if spec.IsLLM() && e.LLMRunner == nil {
@@ -186,7 +189,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		e.reconcileFindings(ctx, target, moduleName, spec.Scope == "chunk", chunks, &combined)
 	}
 
-	snap := e.buildSnapshot(target, chunks, moduleName, &combined)
+	snap := e.buildSnapshot(target, chunks, moduleName, &combined, myInputArtifacts)
 
 	if e.Store != nil {
 		if err := e.Store.WriteSnapshot(ctx, snap); err != nil {
@@ -379,7 +382,21 @@ func hashFindings(findings []core.Finding) string {
 	return fmt.Sprintf("%x", h.Sum(nil))[:32]
 }
 
-func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleName string, result *core.ModuleResult) core.Snapshot {
+func hashInputArtifacts(arts []core.Artifact) string {
+	if len(arts) == 0 {
+		return ""
+	}
+	sorted := make([]core.Artifact, len(arts))
+	copy(sorted, arts)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
+	h := sha256.New()
+	for _, a := range sorted {
+		fmt.Fprintf(h, "%s:%s\n", a.ID, a.Hash)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))[:32]
+}
+
+func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleName string, result *core.ModuleResult, inputArtifacts []core.Artifact) core.Snapshot {
 	chunkStates := make(map[string]core.ChunkState)
 	for _, ch := range chunks {
 		chunkStates[ch.Name] = core.ChunkState{
@@ -434,13 +451,14 @@ func (e *Engine) buildSnapshot(target core.Target, chunks []core.Chunk, moduleNa
 		RunContext:    e.RunContext,
 		Provenance: map[string]core.ModuleProvenance{
 			moduleName: {
-				Command:       result.ModuleName,
-				Timestamp:     now,
-				Status:        result.Status,
-				FindingsCount: len(result.Findings),
-				FindingsHash:  hashFindings(result.Findings),
-				Duration:      result.Duration,
-				Usage:         usage,
+				Command:           result.ModuleName,
+				Timestamp:         now,
+				Status:            result.Status,
+				FindingsCount:     len(result.Findings),
+				FindingsHash:      hashFindings(result.Findings),
+				InputFindingsHash: hashInputArtifacts(inputArtifacts),
+				Duration:          result.Duration,
+				Usage:             usage,
 			},
 		},
 	}
@@ -485,6 +503,25 @@ func mergeResult(combined, result *core.ModuleResult) {
 	} else if result.Status == core.StatusFailure && combined.Status != core.StatusError {
 		combined.Status = core.StatusFailure
 	}
+}
+
+func (e *Engine) inputsChanged(ctx context.Context, target core.Target, moduleName string, currentInputs []core.Artifact) bool {
+	if len(currentInputs) == 0 {
+		return false
+	}
+	if e.Store == nil {
+		return true
+	}
+	snap, err := e.Store.GetLatestSnapshot(ctx, target.Name)
+	if err != nil {
+		return true
+	}
+	prev, ok := snap.Provenance[moduleName]
+	if !ok {
+		return true
+	}
+	currentHash := hashInputArtifacts(currentInputs)
+	return currentHash != prev.InputFindingsHash
 }
 
 func (e *Engine) fireHook(ctx context.Context, event core.Event, eventLabels map[string]string) {
