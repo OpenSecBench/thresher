@@ -51,12 +51,16 @@ func (r *LLMRunner) Run(ctx context.Context, spec core.ModuleSpec, target core.T
 	}
 
 	var upstreamFindings []core.Finding
-	if opts != nil {
-		for _, art := range opts.InputArtifacts {
-			if r.Store != nil {
-				findings, _ := r.Store.ListFindings(ctx, core.FindingQuery{Source: art.Source})
-				upstreamFindings = append(upstreamFindings, findings...)
+	if r.Store != nil {
+		seen := make(map[string]bool)
+		for _, inputName := range spec.Inputs {
+			source := core.FormatSource(core.SourceModule, inputName)
+			if seen[source] {
+				continue
 			}
+			seen[source] = true
+			findings, _ := r.Store.ListFindings(ctx, core.FindingQuery{Source: source})
+			upstreamFindings = append(upstreamFindings, findings...)
 		}
 	}
 
