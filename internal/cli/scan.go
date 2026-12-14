@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/opensecbench/thresher/internal/config"
 	"github.com/opensecbench/thresher/internal/core"
 	"github.com/opensecbench/thresher/internal/engine"
 	"github.com/opensecbench/thresher/internal/format"
@@ -19,6 +20,7 @@ func newScanCmd() *cobra.Command {
 		dryRun      bool
 		output      string
 		concurrency int
+		tagFlags    []string
 	)
 
 	cmd := &cobra.Command{
@@ -28,6 +30,14 @@ func newScanCmd() *cobra.Command {
 			cfg, err := loadConfig()
 			if err != nil {
 				return err
+			}
+
+			cliTags, err := parseTags(tagFlags)
+			if err != nil {
+				return err
+			}
+			if len(cliTags) > 0 {
+				cfg.Target.Tags = config.MergeTags(cfg.Target.Tags, cliTags)
 			}
 
 			eng := newEngine(cfg)
@@ -90,6 +100,7 @@ func newScanCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would run")
 	cmd.Flags().StringVarP(&output, "output", "o", "text", "output format (text, json)")
 	cmd.Flags().IntVar(&concurrency, "concurrency", 4, "max parallel targets for multi-target scans")
+	cmd.Flags().StringArrayVar(&tagFlags, "tag", nil, "add tag (key=value), repeatable")
 
 	return cmd
 }

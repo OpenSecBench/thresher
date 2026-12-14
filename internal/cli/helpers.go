@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/opensecbench/thresher/internal/config"
 	"github.com/opensecbench/thresher/internal/engine"
@@ -52,6 +53,21 @@ func enrichTargetFromGit(cfg *config.Config) {
 			cfg.Target.Remote = remote
 		}
 	}
+}
+
+func parseTags(raw []string) (map[string]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	tags := make(map[string]string, len(raw))
+	for _, s := range raw {
+		k, v, ok := strings.Cut(s, "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("invalid tag %q: expected key=value", s)
+		}
+		tags[k] = v
+	}
+	return tags, nil
 }
 
 func newEngine(cfg *config.Config) *engine.Engine {
