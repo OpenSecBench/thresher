@@ -32,7 +32,11 @@ func topoSort(modules []core.ModuleSpec) ([]core.ModuleSpec, error) {
 		}
 
 		for _, dep := range spec.Inputs {
-			if err := visit(dep); err != nil {
+			ref := core.ParseInputRef(dep)
+			if ref.Qualifier != core.QualifierNone {
+				continue
+			}
+			if err := visit(ref.Module); err != nil {
 				return err
 			}
 		}

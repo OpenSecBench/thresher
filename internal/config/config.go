@@ -274,6 +274,14 @@ func (c *Config) Validate() error {
 		}
 		names[m.Name] = true
 	}
+	for _, m := range c.Modules {
+		for _, input := range m.Inputs {
+			ref := core.ParseInputRef(input)
+			if !names[ref.Module] {
+				return fmt.Errorf("module %q: input references unknown module %q", m.Name, ref.Module)
+			}
+		}
+	}
 	for _, p := range c.Pipelines {
 		if p.Name == "" {
 			return fmt.Errorf("pipeline name is required")

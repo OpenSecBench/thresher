@@ -61,12 +61,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 
 	target := e.Config.ResolveTarget()
 
-	var myInputArtifacts []core.Artifact
-	for _, depName := range spec.Inputs {
-		if arts, ok := inputArtifacts[depName]; ok {
-			myInputArtifacts = append(myInputArtifacts, arts...)
-		}
-	}
+	myInputArtifacts := e.resolveInputs(ctx, spec, inputArtifacts)
 
 	cacheEnabled := spec.Cache == nil || *spec.Cache
 	if !e.Force && cacheEnabled && spec.Scope != "chunk" && e.Registry != nil && e.Config.Cache.IsEnabled() {
