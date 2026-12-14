@@ -244,10 +244,35 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 			})
 		}
 
+		messages = append(messages, llm.NewToolResultMessage(toolResults))
+
 		if resp.StopReason == llm.StopEndTurn {
 			break
 		}
-		messages = append(messages, llm.NewToolResultMessage(toolResults))
+	}
+
+	if len(allFindings) == 0 {
+		r.log().Debug("agent ended without report_findings, sending nudge", "module", spec.Name)
+		messages = append(messages, llm.NewTextMessage(llm.RoleUser,
+			"You have not yet called report_findings. Please call it now with your findings, or with an empty array if you found no vulnerabilities."))
+
+		req := &llm.ChatRequest{
+			System:   systemPrompt,
+			Messages: messages,
+			Tools:    toolDefs,
+		}
+		resp, err := provider.Chat(timeoutCtx, req)
+		if err == nil {
+			totalUsage.InputTokens += resp.Usage.InputTokens
+			totalUsage.OutputTokens += resp.Usage.OutputTokens
+			for _, call := range resp.ToolCalls() {
+				if call.Name == "report_findings" {
+					findings := r.extractFindingsFromInput(call.Input)
+					r.applyFindingMetadata(findings, spec, target, chunk, opts)
+					allFindings = append(allFindings, findings...)
+				}
+			}
+		}
 	}
 
 	result := &core.ModuleResult{
