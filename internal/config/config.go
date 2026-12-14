@@ -78,14 +78,16 @@ type CacheConfig struct {
 }
 
 type PipelineSpec struct {
-	Name    string            `yaml:"name"`
-	Modules []string          `yaml:"modules"`
-	Labels  map[string]string `yaml:"labels,omitempty"`
+	Name        string            `yaml:"name"`
+	Modules     []string          `yaml:"modules"`
+	Labels      map[string]string `yaml:"labels,omitempty"`
+	Concurrency int               `yaml:"concurrency,omitempty"`
 }
 
 type DefaultsConfig struct {
-	Timeout time.Duration `yaml:"timeout,omitempty"`
-	Force   bool          `yaml:"force,omitempty"`
+	Timeout     time.Duration `yaml:"timeout,omitempty"`
+	Force       bool          `yaml:"force,omitempty"`
+	Concurrency int           `yaml:"concurrency,omitempty"`
 }
 
 type RunContextConfig struct {

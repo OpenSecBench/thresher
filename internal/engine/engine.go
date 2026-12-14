@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/opensecbench/thresher/internal/config"
 	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/executor"
 	"github.com/opensecbench/thresher/internal/git"
 	"github.com/opensecbench/thresher/internal/hook"
 )
@@ -46,6 +48,13 @@ func (e *Engine) log() *slog.Logger {
 		return e.Logger
 	}
 	return slog.Default()
+}
+
+func (e *Engine) chunkConcurrency() int {
+	if e.Config.Defaults.Concurrency > 0 {
+		return e.Config.Defaults.Concurrency
+	}
+	return 1
 }
 
 func (e *Engine) RunModule(ctx context.Context, moduleName string) (*core.ModuleResult, error) {
@@ -125,6 +134,8 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 
 	if spec.Scope == "chunk" {
 		prevChunks := e.loadPreviousChunkState(ctx, target, moduleName)
+
+		var chunkTasks []executor.Task
 		for _, ch := range chunks {
 			ch := ch
 			if !e.Force && cacheEnabled {
@@ -141,24 +152,42 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 					continue
 				}
 			}
-			e.log().Info("chunk changed, executing",
-				"chunk", ch.Name,
-				"module", moduleName,
-			)
-			opts.EffectiveLabels = config.MergeLabels(baseTags, ch.Labels)
-			var result *core.ModuleResult
-			var err error
-			if spec.IsLLM() {
-				result, err = e.LLMRunner.Run(ctx, *spec, target, &ch, opts)
-			} else {
-				result, err = e.Runner.Run(ctx, *spec, target, &ch, opts)
+			chunkTasks = append(chunkTasks, executor.Task{
+				ID: ch.Name,
+				Fn: func(ctx context.Context) (any, error) {
+					e.log().Info("chunk changed, executing",
+						"chunk", ch.Name,
+						"module", moduleName,
+					)
+					chunkOpts := *opts
+					chunkOpts.EffectiveLabels = config.MergeLabels(baseTags, ch.Labels)
+					var result *core.ModuleResult
+					var err error
+					if spec.IsLLM() {
+						result, err = e.LLMRunner.Run(ctx, *spec, target, &ch, &chunkOpts)
+					} else {
+						result, err = e.Runner.Run(ctx, *spec, target, &ch, &chunkOpts)
+					}
+					if err != nil {
+						return nil, err
+					}
+					result.Usage.BytesIn += ch.ByteSize
+					result.Usage.ChunksRun++
+					return result, nil
+				},
+			})
+		}
+
+		if len(chunkTasks) > 0 {
+			chunkResults := executor.Run(ctx, chunkTasks, executor.Config{
+				Concurrency: e.chunkConcurrency(),
+			})
+			for _, cr := range chunkResults {
+				if cr.Err != nil {
+					return nil, fmt.Errorf("run module %s on chunk %s: %w", moduleName, cr.ID, cr.Err)
+				}
+				mergeResult(&combined, cr.Value.(*core.ModuleResult))
 			}
-			if err != nil {
-				return nil, fmt.Errorf("run module %s on chunk %s: %w", moduleName, ch.Name, err)
-			}
-			result.Usage.BytesIn += ch.ByteSize
-			result.Usage.ChunksRun++
-			mergeResult(&combined, result)
 		}
 	} else {
 		opts.EffectiveLabels = baseTags
@@ -270,69 +299,9 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 }
 
 func (e *Engine) RunAll(ctx context.Context) ([]core.ModuleResult, error) {
-	sorted, err := topoSort(e.Config.Modules)
-	if err != nil {
-		return nil, fmt.Errorf("resolve module dependencies: %w", err)
-	}
-
-	completed := e.loadCompletedModules(ctx)
-	artifactsByModule := make(map[string][]core.Artifact)
-	var results []core.ModuleResult
-
-	for _, mod := range sorted {
-		if !e.Force && completed[mod.Name] {
-			e.log().Info("module already completed, skipping", "module", mod.Name)
-			arts, _ := e.Store.ListArtifacts(ctx, core.ArtifactQuery{Source: mod.Name})
-			artifactsByModule[mod.Name] = arts
-			results = append(results, core.ModuleResult{
-				ModuleName: mod.Name,
-				Status:     core.StatusSkipped,
-				Log:        "resumed: already completed in previous run",
-			})
-			continue
-		}
-
-		result, err := e.runModuleWithInputs(ctx, mod.Name, artifactsByModule)
-		if err != nil {
-			return results, err
-		}
-		artifactsByModule[mod.Name] = result.Artifacts
-		results = append(results, *result)
-	}
-	return results, nil
+	return e.runModules(ctx, e.Config.Modules, e.Config.Defaults.Concurrency)
 }
 
-func (e *Engine) loadCompletedModules(ctx context.Context) map[string]bool {
-	if e.Store == nil {
-		return nil
-	}
-	target := e.Config.ResolveTarget()
-	snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{Target: target.Name})
-	if err != nil || len(snaps) == 0 {
-		return nil
-	}
-
-	hasIncomplete := false
-	for _, s := range snaps {
-		if !s.Complete {
-			hasIncomplete = true
-			break
-		}
-	}
-	if !hasIncomplete {
-		return nil
-	}
-
-	completed := make(map[string]bool)
-	for _, s := range snaps {
-		if s.Complete {
-			for modName := range s.Provenance {
-				completed[modName] = true
-			}
-		}
-	}
-	return completed
-}
 
 func (e *Engine) RunPipeline(ctx context.Context, pipelineName string) ([]core.ModuleResult, error) {
 	pipeline := e.Config.FindPipeline(pipelineName)
@@ -349,21 +318,77 @@ func (e *Engine) RunPipeline(ctx context.Context, pipelineName string) ([]core.M
 		pipelineModules = append(pipelineModules, *spec)
 	}
 
-	sorted, err := topoSort(pipelineModules)
-	if err != nil {
+	return e.runModules(ctx, pipelineModules, pipeline.Concurrency)
+}
+
+func (e *Engine) runModules(ctx context.Context, modules []core.ModuleSpec, concurrency int) ([]core.ModuleResult, error) {
+	if _, err := topoSort(modules); err != nil {
 		return nil, fmt.Errorf("resolve module dependencies: %w", err)
 	}
 
+	var mu sync.Mutex
 	artifactsByModule := make(map[string][]core.Artifact)
-	var results []core.ModuleResult
 
-	for _, mod := range sorted {
-		result, err := e.runModuleWithInputs(ctx, mod.Name, artifactsByModule)
-		if err != nil {
-			return results, err
+	var tasks []executor.Task
+	for _, mod := range modules {
+		mod := mod
+		var deps []string
+		for _, input := range mod.Inputs {
+			ref := core.ParseInputRef(input)
+			if ref.Qualifier != core.QualifierNone {
+				continue
+			}
+			deps = append(deps, ref.Module)
 		}
-		artifactsByModule[mod.Name] = result.Artifacts
-		results = append(results, *result)
+
+		tasks = append(tasks, executor.Task{
+			ID:   mod.Name,
+			Deps: deps,
+			Fn: func(ctx context.Context) (any, error) {
+				mu.Lock()
+				arts := make(map[string][]core.Artifact, len(artifactsByModule))
+				for k, v := range artifactsByModule {
+					arts[k] = v
+				}
+				mu.Unlock()
+
+				return e.runModuleWithInputs(ctx, mod.Name, arts)
+			},
+		})
+	}
+
+	if concurrency <= 0 {
+		concurrency = 1
+	}
+
+	execResults := executor.Run(ctx, tasks, executor.Config{
+		Concurrency: concurrency,
+		OnComplete: func(r executor.Result) {
+			if r.Err != nil || r.Value == nil {
+				return
+			}
+			result := r.Value.(*core.ModuleResult)
+			mu.Lock()
+			artifactsByModule[r.ID] = result.Artifacts
+			mu.Unlock()
+		},
+	})
+
+	// Collect results in module order.
+	resultMap := make(map[string]*executor.Result, len(execResults))
+	for i := range execResults {
+		resultMap[execResults[i].ID] = &execResults[i]
+	}
+	var results []core.ModuleResult
+	for _, mod := range modules {
+		er, ok := resultMap[mod.Name]
+		if !ok {
+			continue
+		}
+		if er.Err != nil {
+			return results, fmt.Errorf("module %s: %w", mod.Name, er.Err)
+		}
+		results = append(results, *er.Value.(*core.ModuleResult))
 	}
 	return results, nil
 }
