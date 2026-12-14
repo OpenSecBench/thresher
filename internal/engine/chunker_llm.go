@@ -2,13 +2,11 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/opensecbench/thresher/internal/core"
@@ -82,8 +80,7 @@ var reportSubsystemsSchema = json.RawMessage(`{
 }`)
 
 type chunkerCache struct {
-	TreeHash   string           `json:"tree_hash"`
-	Subsystems []llmSubsystem   `json:"subsystems"`
+	Subsystems []llmSubsystem `json:"subsystems"`
 }
 
 func (c *Chunker) chunkerCachePath(target string) string {
@@ -127,15 +124,212 @@ func (c *Chunker) saveChunkerCache(target string, cache *chunkerCache) error {
 	return os.WriteFile(path, data, 0644)
 }
 
-func hashFileTree(files []string) string {
-	sorted := make([]string, len(files))
-	copy(sorted, files)
-	sort.Strings(sorted)
-	h := sha256.New()
-	for _, f := range sorted {
-		fmt.Fprintln(h, f)
+// reconcileSubsystems takes a cached subsystem mapping and the current file list,
+// and either returns an updated mapping or signals that a full re-chunk is needed.
+//
+// New files are assigned to the subsystem that owns the most files in the same
+// directory (or nearest parent directory). Deleted files are removed. A full
+// re-chunk is triggered when new files can't be placed confidently — e.g. a new
+// top-level directory appears with multiple files that don't match any subsystem.
+func reconcileSubsystems(cached []llmSubsystem, currentFiles []string) ([]llmSubsystem, bool) {
+	// Build lookup: file → subsystem index
+	fileToSub := make(map[string]int)
+	for i, sub := range cached {
+		for _, f := range sub.Files {
+			fileToSub[f] = i
+		}
 	}
-	return fmt.Sprintf("%x", h.Sum(nil))
+
+	currentSet := make(map[string]bool, len(currentFiles))
+	for _, f := range currentFiles {
+		currentSet[f] = true
+	}
+
+	// Find new and deleted files
+	var newFiles []string
+	for _, f := range currentFiles {
+		if _, ok := fileToSub[f]; !ok {
+			newFiles = append(newFiles, f)
+		}
+	}
+
+	deletedCount := 0
+	for f := range fileToSub {
+		if !currentSet[f] {
+			deletedCount++
+		}
+	}
+
+	// If no changes at all, return as-is
+	if len(newFiles) == 0 && deletedCount == 0 {
+		return cached, false
+	}
+
+	// Build directory→subsystem affinity from existing mapping
+	// For each directory, count how many files each subsystem owns in it
+	dirAffinity := make(map[string]map[int]int) // dir → subsystem_idx → count
+	for f, subIdx := range fileToSub {
+		if !currentSet[f] {
+			continue // skip deleted
+		}
+		dir := filepath.Dir(f)
+		if dirAffinity[dir] == nil {
+			dirAffinity[dir] = make(map[int]int)
+		}
+		dirAffinity[dir][subIdx]++
+	}
+
+	// Try to place each new file by directory proximity
+	newFileAssignments := make(map[int][]string) // subsystem_idx → new files
+	var unplaceable []string
+
+	for _, f := range newFiles {
+		subIdx := findSubsystemByProximity(f, dirAffinity)
+		if subIdx >= 0 {
+			newFileAssignments[subIdx] = append(newFileAssignments[subIdx], f)
+		} else {
+			unplaceable = append(unplaceable, f)
+		}
+	}
+
+	// Decide if we need a full re-chunk
+	// Trigger: unplaceable files form a new top-level directory with 5+ files,
+	// or unplaceable count exceeds 20% of the codebase
+	if shouldRechunk(unplaceable, currentFiles) {
+		return nil, true
+	}
+
+	// Build updated subsystems
+	updated := make([]llmSubsystem, len(cached))
+	for i, sub := range cached {
+		var kept []string
+		for _, f := range sub.Files {
+			if currentSet[f] {
+				kept = append(kept, f)
+			}
+		}
+		kept = append(kept, newFileAssignments[i]...)
+		updated[i] = llmSubsystem{
+			Name:        sub.Name,
+			Description: sub.Description,
+			Files:       kept,
+			Labels:      sub.Labels,
+		}
+	}
+
+	// Any unplaceable files go to "other"
+	if len(unplaceable) > 0 {
+		otherIdx := -1
+		for i, sub := range updated {
+			if sub.Name == "other" {
+				otherIdx = i
+				break
+			}
+		}
+		if otherIdx >= 0 {
+			updated[otherIdx].Files = append(updated[otherIdx].Files, unplaceable...)
+		} else {
+			updated = append(updated, llmSubsystem{
+				Name:        "other",
+				Description: "Files not assigned to a specific subsystem",
+				Files:       unplaceable,
+				Labels:      map[string]string{"subsystem": "other"},
+			})
+		}
+	}
+
+	slog.Info("reconciled subsystem mapping",
+		"new_files", len(newFiles),
+		"deleted_files", deletedCount,
+		"placed", len(newFiles)-len(unplaceable),
+		"unplaceable", len(unplaceable),
+	)
+
+	return updated, false
+}
+
+// findSubsystemByProximity walks up the directory tree to find the best subsystem
+// for a file based on what other files in nearby directories are assigned to.
+func findSubsystemByProximity(file string, dirAffinity map[string]map[int]int) int {
+	dir := filepath.Dir(file)
+	for dir != "." && dir != "" {
+		if counts, ok := dirAffinity[dir]; ok {
+			bestIdx, bestCount := -1, 0
+			for idx, count := range counts {
+				if count > bestCount {
+					bestIdx = idx
+					bestCount = count
+				}
+			}
+			if bestIdx >= 0 {
+				return bestIdx
+			}
+		}
+		dir = filepath.Dir(dir)
+	}
+	return -1
+}
+
+// ensureComplete adds an "other" subsystem for files the LLM didn't assign,
+// so the cached mapping always covers every file in the tree.
+func ensureComplete(subsystems []llmSubsystem, allFiles []string) []llmSubsystem {
+	assigned := make(map[string]bool)
+	for _, sub := range subsystems {
+		for _, f := range sub.Files {
+			assigned[filepath.Clean(f)] = true
+		}
+	}
+
+	var unassigned []string
+	for _, f := range allFiles {
+		if !assigned[f] {
+			unassigned = append(unassigned, f)
+		}
+	}
+
+	if len(unassigned) == 0 {
+		return subsystems
+	}
+
+	// Check if an "other" subsystem already exists
+	for i, sub := range subsystems {
+		if sub.Name == "other" {
+			subsystems[i].Files = append(subsystems[i].Files, unassigned...)
+			return subsystems
+		}
+	}
+
+	return append(subsystems, llmSubsystem{
+		Name:        "other",
+		Description: "Files not assigned to a specific subsystem",
+		Files:       unassigned,
+		Labels:      map[string]string{"subsystem": "other"},
+	})
+}
+
+func shouldRechunk(unplaceable, allFiles []string) bool {
+	if len(unplaceable) == 0 {
+		return false
+	}
+
+	// >20% of the codebase is unplaceable — the structure has changed significantly
+	if float64(len(unplaceable))/float64(len(allFiles)) > 0.20 {
+		return true
+	}
+
+	// Check if unplaceable files form a new top-level directory with 5+ files
+	topDirCounts := make(map[string]int)
+	for _, f := range unplaceable {
+		parts := strings.SplitN(f, string(filepath.Separator), 2)
+		topDirCounts[parts[0]]++
+	}
+	for _, count := range topDirCounts {
+		if count >= 5 {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (c *Chunker) chunkLLM(ctx context.Context, target core.Target) ([]core.Chunk, error) {
@@ -181,16 +375,25 @@ func (c *Chunker) chunkLLM(ctx context.Context, target core.Target) ([]core.Chun
 		}}, nil
 	}
 
-	treeHash := hashFileTree(files)
-
-	// Check cache — reuse subsystem mapping if file tree hasn't changed
+	// Check cache — reconcile if possible, re-chunk only on structural changes
 	cached, _ := c.loadChunkerCache(target.Name)
-	if cached != nil && cached.TreeHash == treeHash {
-		slog.Info("llm chunker using cached subsystem mapping",
+	if cached != nil && len(cached.Subsystems) > 0 {
+		reconciled, needsRechunk := reconcileSubsystems(cached.Subsystems, files)
+		if !needsRechunk {
+			slog.Info("llm chunker using cached subsystem mapping",
+				"target", target.Name,
+				"subsystems", len(reconciled),
+			)
+			if saveErr := c.saveChunkerCache(target.Name, &chunkerCache{
+				Subsystems: reconciled,
+			}); saveErr != nil {
+				slog.Warn("failed to update chunker cache", "error", saveErr)
+			}
+			return buildChunksFromSubsystems(target.Path, files, reconciled)
+		}
+		slog.Info("llm chunker cache invalidated, re-chunking",
 			"target", target.Name,
-			"subsystems", len(cached.Subsystems),
 		)
-		return buildChunksFromSubsystems(target.Path, files, cached.Subsystems)
 	}
 
 	mode, _ := c.Spec.Config["mode"].(string)
@@ -211,15 +414,16 @@ func (c *Chunker) chunkLLM(ctx context.Context, target core.Target) ([]core.Chun
 		return nil, err
 	}
 
-	// Persist the mapping
+	// Ensure every file is accounted for before caching
+	complete := ensureComplete(subsystems, files)
+
 	if saveErr := c.saveChunkerCache(target.Name, &chunkerCache{
-		TreeHash:   treeHash,
-		Subsystems: subsystems,
+		Subsystems: complete,
 	}); saveErr != nil {
 		slog.Warn("failed to cache chunker mapping", "error", saveErr)
 	}
 
-	return buildChunksFromSubsystems(target.Path, files, subsystems)
+	return buildChunksFromSubsystems(target.Path, files, complete)
 }
 
 // chunkLLMAgent uses an agent loop with tools to explore the codebase.
