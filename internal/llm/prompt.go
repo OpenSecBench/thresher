@@ -21,6 +21,15 @@ type PromptContext struct {
 	RunContext *RunContextInfo
 	Config     map[string]any
 	Focus      []string
+	KB         map[string]string
+	KBManifest []KBManifestEntry
+}
+
+type KBManifestEntry struct {
+	Name        string
+	Description string
+	EntryCount  int
+	Backend     string
 }
 
 type TargetInfo struct {

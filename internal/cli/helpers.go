@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/opensecbench/thresher/internal/config"
+	"github.com/opensecbench/thresher/internal/core"
 	"github.com/opensecbench/thresher/internal/engine"
 	"github.com/opensecbench/thresher/internal/git"
 	"github.com/opensecbench/thresher/internal/hook"
+	kbfs "github.com/opensecbench/thresher/internal/kb/fs"
 	"github.com/opensecbench/thresher/internal/llm"
 	"github.com/opensecbench/thresher/internal/store/fs"
 
@@ -107,8 +110,51 @@ func newEngine(cfg *config.Config) *engine.Engine {
 			}
 			eng.LLMRunner = engine.NewLLMRunner(store, registry, configDir)
 			eng.LLMRunner.Logger = slog.Default()
+			eng.LLMRunner.KBStores = initKBStores(cfg)
+			eng.LLMRunner.KBConfigs = cfg.Knowledge
 		}
 	}
 
 	return eng
+}
+
+func initKBStores(cfg *config.Config) map[string]core.KBStore {
+	if len(cfg.Knowledge) == 0 {
+		return nil
+	}
+
+	stores := make(map[string]core.KBStore)
+	configDir := cfg.Dir
+	if configDir == "" {
+		configDir = "."
+	}
+
+	for _, kb := range cfg.Knowledge {
+		kbType := kb.Type
+		if kbType == "" {
+			kbType = "fs"
+		}
+
+		switch kbType {
+		case "fs":
+			path := kb.Path
+			if path != "" && !filepath.IsAbs(path) {
+				path = filepath.Join(configDir, path)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				slog.Debug("KB path not found, skipping", "name", kb.Name, "path", path)
+				continue
+			}
+			root := path
+			if !info.IsDir() {
+				root = filepath.Dir(path)
+			}
+			stores[kb.Name] = kbfs.New(kb.Name, root, kb.Description)
+		default:
+			slog.Warn("unsupported KB backend, skipping", "name", kb.Name, "type", kbType)
+		}
+	}
+
+	return stores
 }

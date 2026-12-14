@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/opensecbench/thresher/internal/core"
 	"github.com/opensecbench/thresher/internal/llm"
 )
 
@@ -22,6 +23,7 @@ func registerBuiltin(name string, factory func(cfg ToolContext) Tool) {
 type ToolContext struct {
 	TargetPath string
 	Findings   []FindingRef
+	KBStores   map[string]core.KBStore
 }
 
 type FindingRef struct {
@@ -57,4 +59,7 @@ func init() {
 	registerBuiltin("git_blame", newGitBlame)
 	registerBuiltin("find_references", newFindReferences)
 	registerBuiltin("read_finding", newReadFinding)
+	registerBuiltin("list_kb", newListKB)
+	registerBuiltin("read_kb", newReadKB)
+	registerBuiltin("search_kb", newSearchKB)
 }

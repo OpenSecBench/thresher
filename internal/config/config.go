@@ -23,8 +23,24 @@ type Config struct {
 	Defaults   DefaultsConfig        `yaml:"defaults,omitempty"`
 	FrozenLabels []string            `yaml:"frozen_labels,omitempty"`
 	RunCtx     RunContextConfig      `yaml:"run_context,omitempty"`
+	Knowledge  []KBConfig            `yaml:"knowledge,omitempty"`
 
 	Dir string `yaml:"-" json:"-"`
+}
+
+type KBConfig struct {
+	Name        string `yaml:"name"`
+	Type        string `yaml:"type,omitempty"`
+	Path        string `yaml:"path,omitempty"`
+	Mode        string `yaml:"mode,omitempty"`
+	Scope       string `yaml:"scope,omitempty"`
+	Description string `yaml:"description,omitempty"`
+	Bucket      string `yaml:"bucket,omitempty"`
+	Prefix      string `yaml:"prefix,omitempty"`
+	Endpoint    string `yaml:"endpoint,omitempty"`
+	Index       string `yaml:"index,omitempty"`
+	Space       string `yaml:"space,omitempty"`
+	AuthEnv     string `yaml:"auth_env,omitempty"`
 }
 
 type ProviderSpec struct {

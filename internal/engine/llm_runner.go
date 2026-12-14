@@ -22,6 +22,8 @@ type LLMRunner struct {
 	Registry    *llm.Registry
 	Logger      *slog.Logger
 	ConfigDir   string
+	KBStores    map[string]core.KBStore
+	KBConfigs   []config.KBConfig
 }
 
 func NewLLMRunner(store core.Store, registry *llm.Registry, configDir string) *LLMRunner {
@@ -199,7 +201,7 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		})
 
 		toolCalls := resp.ToolCalls()
-		if len(toolCalls) == 0 || resp.StopReason == llm.StopEndTurn {
+		if len(toolCalls) == 0 {
 			break
 		}
 
@@ -242,6 +244,9 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 			})
 		}
 
+		if resp.StopReason == llm.StopEndTurn {
+			break
+		}
 		messages = append(messages, llm.NewToolResultMessage(toolResults))
 	}
 
@@ -326,6 +331,33 @@ func (r *LLMRunner) buildPromptContext(spec core.ModuleSpec, target core.Target,
 		}
 	}
 
+	if r.KBStores != nil && r.KBConfigs != nil {
+		pctx.KB = make(map[string]string)
+		for _, kbCfg := range r.KBConfigs {
+			store, ok := r.KBStores[kbCfg.Name]
+			if !ok {
+				continue
+			}
+			if kbCfg.Mode == "inline" {
+				entry, err := store.Read(context.Background(), filepath.Base(kbCfg.Path))
+				if err == nil {
+					pctx.KB[kbCfg.Name] = entry.Content
+				}
+			} else {
+				info, err := store.Info(context.Background())
+				if err != nil {
+					continue
+				}
+				pctx.KBManifest = append(pctx.KBManifest, llm.KBManifestEntry{
+					Name:        info.Name,
+					Description: info.Description,
+					EntryCount:  info.EntryCount,
+					Backend:     info.Backend,
+				})
+			}
+		}
+	}
+
 	return pctx
 }
 
@@ -336,6 +368,7 @@ func (r *LLMRunner) buildTools(spec core.ModuleSpec, target core.Target, upstrea
 
 	tctx := tools.ToolContext{
 		TargetPath: target.Path,
+		KBStores:   r.KBStores,
 	}
 	for _, f := range upstreamFindings {
 		loc := ""
