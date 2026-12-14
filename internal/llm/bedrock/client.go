@@ -3,44 +3,52 @@ package bedrock
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"sort"
-	"strings"
 	"time"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/opensecbench/thresher/internal/llm"
 )
 
 const (
 	apiVersion       = "bedrock-2023-05-31"
 	defaultMaxTokens = 4096
-	service          = "bedrock"
+	bedrockService   = "bedrock"
 )
 
 type Client struct {
 	model      string
 	region     string
 	endpoint   string
+	awsCfg     aws.Config
 	httpClient *http.Client
 }
 
 func New(cfg llm.ProviderConfig, _ string) (*Client, error) {
-	region := cfg.Region
-	if region == "" {
-		region = os.Getenv("AWS_REGION")
-		if region == "" {
-			region = os.Getenv("AWS_DEFAULT_REGION")
-		}
+	var opts []func(*awsconfig.LoadOptions) error
+
+	if cfg.Region != "" {
+		opts = append(opts, awsconfig.WithRegion(cfg.Region))
 	}
+	if cfg.AWSProfile != "" {
+		opts = append(opts, awsconfig.WithSharedConfigProfile(cfg.AWSProfile))
+	}
+
+	awsCfg, err := awsconfig.LoadDefaultConfig(context.Background(), opts...)
+	if err != nil {
+		return nil, fmt.Errorf("load aws config: %w", err)
+	}
+
+	region := awsCfg.Region
 	if region == "" {
-		return nil, fmt.Errorf("bedrock provider requires region (config or AWS_REGION env)")
+		return nil, fmt.Errorf("bedrock provider requires region (config, AWS_REGION env, or aws profile)")
 	}
 
 	endpoint := cfg.Endpoint
@@ -52,6 +60,7 @@ func New(cfg llm.ProviderConfig, _ string) (*Client, error) {
 		model:    cfg.Model,
 		region:   region,
 		endpoint: endpoint,
+		awsCfg:   awsCfg,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Minute,
 		},
@@ -81,7 +90,7 @@ func (c *Client) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatRespo
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 
-	if err := c.signRequest(httpReq, jsonBody); err != nil {
+	if err := c.signRequest(ctx, httpReq, jsonBody); err != nil {
 		return nil, fmt.Errorf("sign request: %w", err)
 	}
 
@@ -106,6 +115,19 @@ func (c *Client) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatRespo
 	}
 
 	return c.parseResponse(&resp), nil
+}
+
+func (c *Client) signRequest(ctx context.Context, req *http.Request, body []byte) error {
+	creds, err := c.awsCfg.Credentials.Retrieve(ctx)
+	if err != nil {
+		return fmt.Errorf("retrieve aws credentials: %w", err)
+	}
+
+	hash := sha256.Sum256(body)
+	payloadHash := hex.EncodeToString(hash[:])
+
+	signer := v4.NewSigner()
+	return signer.SignHTTP(ctx, creds, req, payloadHash, bedrockService, c.region, time.Now())
 }
 
 type apiRequest struct {
@@ -253,102 +275,6 @@ func (c *Client) parseResponse(resp *apiResponse) *llm.ChatResponse {
 	}
 
 	return result
-}
-
-func (c *Client) signRequest(req *http.Request, body []byte) error {
-	accessKey := os.Getenv("AWS_ACCESS_KEY_ID")
-	secretKey := os.Getenv("AWS_SECRET_ACCESS_KEY")
-	sessionToken := os.Getenv("AWS_SESSION_TOKEN")
-
-	if accessKey == "" || secretKey == "" {
-		return fmt.Errorf("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must be set")
-	}
-
-	now := time.Now().UTC()
-	dateStamp := now.Format("20060102")
-	amzDate := now.Format("20060102T150405Z")
-
-	req.Header.Set("X-Amz-Date", amzDate)
-	if sessionToken != "" {
-		req.Header.Set("X-Amz-Security-Token", sessionToken)
-	}
-
-	payloadHash := sha256Hex(body)
-	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
-
-	signedHeaders, canonicalHeaders := buildCanonicalHeaders(req)
-	canonicalRequest := strings.Join([]string{
-		req.Method,
-		req.URL.Path,
-		req.URL.RawQuery,
-		canonicalHeaders,
-		signedHeaders,
-		payloadHash,
-	}, "\n")
-
-	credentialScope := dateStamp + "/" + c.region + "/" + service + "/aws4_request"
-	stringToSign := strings.Join([]string{
-		"AWS4-HMAC-SHA256",
-		amzDate,
-		credentialScope,
-		sha256Hex([]byte(canonicalRequest)),
-	}, "\n")
-
-	signingKey := deriveKey(secretKey, dateStamp, c.region, service)
-	signature := hex.EncodeToString(hmacSHA256(signingKey, []byte(stringToSign)))
-
-	authHeader := fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s",
-		accessKey, credentialScope, signedHeaders, signature)
-	req.Header.Set("Authorization", authHeader)
-
-	return nil
-}
-
-func buildCanonicalHeaders(req *http.Request) (signedHeaders, canonicalHeaders string) {
-	headers := map[string]string{
-		"host":         req.URL.Host,
-		"content-type": req.Header.Get("Content-Type"),
-	}
-	if v := req.Header.Get("X-Amz-Date"); v != "" {
-		headers["x-amz-date"] = v
-	}
-	if v := req.Header.Get("X-Amz-Security-Token"); v != "" {
-		headers["x-amz-security-token"] = v
-	}
-	if v := req.Header.Get("X-Amz-Content-Sha256"); v != "" {
-		headers["x-amz-content-sha256"] = v
-	}
-
-	keys := make([]string, 0, len(headers))
-	for k := range headers {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	var canonical strings.Builder
-	for _, k := range keys {
-		canonical.WriteString(k + ":" + headers[k] + "\n")
-	}
-
-	return strings.Join(keys, ";"), canonical.String()
-}
-
-func sha256Hex(data []byte) string {
-	h := sha256.Sum256(data)
-	return hex.EncodeToString(h[:])
-}
-
-func hmacSHA256(key, data []byte) []byte {
-	h := hmac.New(sha256.New, key)
-	h.Write(data)
-	return h.Sum(nil)
-}
-
-func deriveKey(secret, dateStamp, region, svc string) []byte {
-	kDate := hmacSHA256([]byte("AWS4"+secret), []byte(dateStamp))
-	kRegion := hmacSHA256(kDate, []byte(region))
-	kService := hmacSHA256(kRegion, []byte(svc))
-	return hmacSHA256(kService, []byte("aws4_request"))
 }
 
 func init() {

@@ -3,11 +3,12 @@ package llm
 import "fmt"
 
 type ProviderConfig struct {
-	Type      string `yaml:"type" json:"type"`
-	Model     string `yaml:"model" json:"model"`
-	APIKeyEnv string `yaml:"api_key_env,omitempty" json:"api_key_env,omitempty"`
-	Endpoint  string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
-	Region    string `yaml:"region,omitempty" json:"region,omitempty"`
+	Type       string `yaml:"type" json:"type"`
+	Model      string `yaml:"model" json:"model"`
+	APIKeyEnv  string `yaml:"api_key_env,omitempty" json:"api_key_env,omitempty"`
+	Endpoint   string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Region     string `yaml:"region,omitempty" json:"region,omitempty"`
+	AWSProfile string `yaml:"aws_profile,omitempty" json:"aws_profile,omitempty"`
 }
 
 func (c *ProviderConfig) Validate() error {
