@@ -858,10 +858,19 @@ echo '{"type":"finding","finding":{"rule_id":"r2","severity":"info","title":"fix
 		t.Errorf("expected fail module error, got %s", results[1].Status)
 	}
 
-	// Snapshot should be incomplete since fail module errored
-	snap, _ := eng.Store.GetLatestSnapshot(ctx, filepath.Base(dir))
-	if snap.Complete {
-		t.Error("expected incomplete snapshot after module error")
+	// At least one snapshot should be incomplete since fail module errored.
+	// Module execution order is non-deterministic (DAG executor with map
+	// iteration), so GetLatestSnapshot may return either module's snapshot.
+	snaps, _ := eng.Store.ListSnapshots(ctx, core.SnapshotQuery{Target: filepath.Base(dir)})
+	hasIncomplete := false
+	for _, s := range snaps {
+		if !s.Complete {
+			hasIncomplete = true
+			break
+		}
+	}
+	if !hasIncomplete {
+		t.Error("expected at least one incomplete snapshot after module error")
 	}
 
 	// Now fix the failing module and re-run
