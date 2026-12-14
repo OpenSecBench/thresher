@@ -48,6 +48,11 @@ var ReportFindingsSchema = json.RawMessage(`{
 						"type": "string",
 						"enum": ["high", "medium", "low"],
 						"description": "Your confidence this is a real issue"
+					},
+					"tags": {
+						"type": "object",
+						"additionalProperties": { "type": "string" },
+						"description": "Optional key-value tags for this finding (e.g. reachability: confirmed, attack_vector: network)"
 					}
 				},
 				"required": ["rule_id", "severity", "title", "file", "start_line", "description", "confidence"]
@@ -70,14 +75,15 @@ type ReportFindingsInput struct {
 }
 
 type SchemaFinding struct {
-	RuleID      string `json:"rule_id"`
-	Severity    string `json:"severity"`
-	Title       string `json:"title"`
-	File        string `json:"file"`
-	StartLine   int    `json:"start_line"`
-	EndLine     int    `json:"end_line,omitempty"`
-	Description string `json:"description"`
-	Confidence  string `json:"confidence"`
+	RuleID      string            `json:"rule_id"`
+	Severity    string            `json:"severity"`
+	Title       string            `json:"title"`
+	File        string            `json:"file"`
+	StartLine   int               `json:"start_line"`
+	EndLine     int               `json:"end_line,omitempty"`
+	Description string            `json:"description"`
+	Confidence  string            `json:"confidence"`
+	Tags        map[string]string `json:"tags,omitempty"`
 }
 
 func ExtractFindings(toolInput json.RawMessage) ([]core.Finding, error) {
@@ -101,6 +107,7 @@ func ExtractFindings(toolInput json.RawMessage) ([]core.Finding, error) {
 			Metadata: map[string]any{
 				"confidence": sf.Confidence,
 			},
+			Tags: sf.Tags,
 		}
 		findings = append(findings, f)
 	}
