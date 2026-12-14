@@ -221,6 +221,45 @@ func TestResolveBaseline_NoBaselineSet(t *testing.T) {
 	}
 }
 
+func TestResolveRef_SpecificBranch(t *testing.T) {
+	eng, store := newResolverEngine(t)
+	ctx := context.Background()
+
+	artMain := writeTestArtifact(t, store, "sca")
+	artDev := writeTestArtifact(t, store, "sca")
+
+	writeTestSnapshot(t, store, "snap-main", "myapp", "main", "", map[string]core.ModuleProvenance{
+		"sca": {Status: core.StatusSuccess, FindingsCount: 3},
+	}, map[string][]string{
+		"myapp:sca": {artMain},
+	})
+	writeTestSnapshot(t, store, "snap-dev", "myapp", "develop", "", map[string]core.ModuleProvenance{
+		"sca": {Status: core.StatusSuccess, FindingsCount: 7},
+	}, map[string][]string{
+		"myapp:sca": {artDev},
+	})
+
+	target := eng.Config.ResolveTarget()
+
+	// @ref:main should get main's artifact, not develop's
+	arts := eng.resolveHistorical(ctx, target, "sca", "main")
+	if len(arts) != 1 || arts[0].ID != artMain {
+		t.Fatalf("expected main artifact %s, got %v", artMain, arts)
+	}
+
+	// @ref:develop should get develop's artifact
+	arts = eng.resolveHistorical(ctx, target, "sca", "develop")
+	if len(arts) != 1 || arts[0].ID != artDev {
+		t.Fatalf("expected develop artifact %s, got %v", artDev, arts)
+	}
+
+	// @ref:nonexistent should get nothing
+	arts = eng.resolveHistorical(ctx, target, "sca", "nonexistent")
+	if len(arts) != 0 {
+		t.Fatalf("expected 0 artifacts for nonexistent ref, got %d", len(arts))
+	}
+}
+
 func TestResolveBaseline_ModuleNotInSnapshot(t *testing.T) {
 	eng, store := newResolverEngine(t)
 	ctx := context.Background()

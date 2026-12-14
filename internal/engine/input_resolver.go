@@ -39,6 +39,9 @@ func (e *Engine) resolveInputs(ctx context.Context, spec *core.ModuleSpec, curre
 		case core.QualifierBaseline:
 			arts := e.resolveBaseline(ctx, target, ref.Module)
 			result = append(result, arts...)
+		case core.QualifierRef:
+			arts := e.resolveHistorical(ctx, target, ref.Module, ref.Value)
+			result = append(result, arts...)
 		}
 	}
 	return result
