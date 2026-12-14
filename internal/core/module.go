@@ -19,6 +19,7 @@ type ModuleSpec struct {
 	Sensitivity string            `yaml:"sensitivity,omitempty" json:"sensitivity,omitempty"`
 	Config      map[string]any    `yaml:"config,omitempty" json:"config,omitempty"`
 	Labels      map[string]string `yaml:"labels,omitempty" json:"labels,omitempty"`
+	Cache       *bool             `yaml:"cache,omitempty" json:"cache,omitempty"`
 }
 
 func (s *ModuleSpec) IsLLM() bool {

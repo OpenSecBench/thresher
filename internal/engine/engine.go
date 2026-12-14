@@ -60,7 +60,8 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 
 	target := e.Config.ResolveTarget()
 
-	if !e.Force && spec.Scope != "chunk" && e.Registry != nil && e.Config.Cache.IsEnabled() {
+	cacheEnabled := spec.Cache == nil || *spec.Cache
+	if !e.Force && cacheEnabled && spec.Scope != "chunk" && e.Registry != nil && e.Config.Cache.IsEnabled() {
 		changed, _, err := e.Registry.HasChanged(ctx, target, e.Config.Cache.FilePatterns)
 		if err == nil && !changed {
 			lastRun, runErr := e.Registry.GetLastRun(ctx, target.Name, moduleName, target.Ref)
@@ -124,7 +125,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		prevChunks := e.loadPreviousChunkState(ctx, target, moduleName)
 		for _, ch := range chunks {
 			ch := ch
-			if !e.Force {
+			if !e.Force && cacheEnabled {
 				if prev, ok := prevChunks[ch.Name]; ok && prev.ContentHash == ch.Hash {
 					cached := e.carryForwardChunkResults(ctx, target, moduleName, ch.Name, prev)
 					cached.Usage.BytesSkipped = ch.ByteSize
