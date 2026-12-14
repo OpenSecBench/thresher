@@ -1,0 +1,96 @@
+target:
+  path: .
+  name: my-project
+
+providers:
+  claude:
+    type: anthropic
+    model: claude-sonnet-4-20250514
+    api_key_env: ANTHROPIC_API_KEY
+
+  haiku:
+    type: anthropic
+    model: claude-haiku-4-20250414
+    api_key_env: ANTHROPIC_API_KEY
+
+  bedrock-claude:
+    type: bedrock
+    model: claude-sonnet-4-20250514
+    region: us-east-1
+    # aws_profile: my-sso-profile  # optional, uses default credential chain
+
+  local:
+    type: ollama
+    model: llama3.2:8b
+
+chunking:
+  strategy: file_ext
+  config:
+    extensions: [.go, .py, .js, .ts, .java, .rb]
+    max_chunk_size: 50000
+
+modules:
+  # Simple mode: single prompt, no tools, fast triage
+  - name: triage
+    type: llm
+    provider: haiku
+    scope: chunk
+    prompt:
+      system: |
+        You are a security triage assistant. Quickly scan the code for
+        obvious vulnerabilities. Report only clear, high-confidence findings.
+        Do not speculate.
+      focus:
+        - SQL injection
+        - command injection
+        - path traversal
+    budget:
+      max_cost_usd: 2.00
+
+  # Agent mode: multi-turn investigation with tools
+  - name: deep-review
+    type: llm
+    provider: claude
+    scope: chunk
+    inputs: [triage]
+    prompt:
+      system_file: prompts/deep-security-review.md
+      focus:
+        - injection
+        - auth bypass
+        - data exposure
+        - cryptographic misuse
+    tools:
+      builtins: [read_file, search, list_files, git_log, git_blame, find_references, read_finding]
+    agent:
+      max_turns: 15
+      context_management: truncate
+    budget:
+      max_tokens: 500000
+      max_cost_usd: 20.00
+
+  # Static analysis (exec module) feeding into LLM consolidation
+  - name: semgrep
+    command: modules/semgrep-sarif.sh
+    scope: target
+    timeout: 10m
+
+  # Target-scoped consolidation of all results
+  - name: consolidate
+    type: llm
+    provider: claude
+    scope: target
+    inputs: [triage, deep-review, semgrep]
+    prompt:
+      system: |
+        You are a security report consolidator. You receive findings from
+        multiple analysis tools. Deduplicate, verify consistency, and
+        produce a final prioritized list. Remove false positives where
+        you have high confidence. Keep the original finding details.
+
+pipelines:
+  - name: full-analysis
+    modules: [semgrep, triage, deep-review, consolidate]
+
+defaults:
+  timeout: 5m

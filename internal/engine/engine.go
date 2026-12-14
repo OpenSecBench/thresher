@@ -100,6 +100,10 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		}
 	}
 
+	if spec.IsLLM() && e.LLMRunner == nil {
+		return nil, fmt.Errorf("module %q is type 'llm' but no LLM providers are configured", moduleName)
+	}
+
 	tagPolicy := e.Config.TagPolicy()
 	baseTags := config.MergeTags(target.Tags, spec.Tags)
 
