@@ -30,6 +30,7 @@ var defaultIgnores = map[string]bool{
 type Chunker struct {
 	Spec        core.ChunkerSpec
 	LLMRegistry *llm.Registry
+	StorePath   string
 	LastUsage   core.Usage
 }
 

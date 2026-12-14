@@ -2,11 +2,13 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/opensecbench/thresher/internal/core"
@@ -79,6 +81,63 @@ var reportSubsystemsSchema = json.RawMessage(`{
 	"required": ["subsystems"]
 }`)
 
+type chunkerCache struct {
+	TreeHash   string           `json:"tree_hash"`
+	Subsystems []llmSubsystem   `json:"subsystems"`
+}
+
+func (c *Chunker) chunkerCachePath(target string) string {
+	if c.StorePath == "" {
+		return ""
+	}
+	return filepath.Join(c.StorePath, ".chunker", target+".json")
+}
+
+func (c *Chunker) loadChunkerCache(target string) (*chunkerCache, error) {
+	path := c.chunkerCachePath(target)
+	if path == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var cache chunkerCache
+	if err := json.Unmarshal(data, &cache); err != nil {
+		return nil, nil
+	}
+	return &cache, nil
+}
+
+func (c *Chunker) saveChunkerCache(target string, cache *chunkerCache) error {
+	path := c.chunkerCachePath(target)
+	if path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(cache, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0644)
+}
+
+func hashFileTree(files []string) string {
+	sorted := make([]string, len(files))
+	copy(sorted, files)
+	sort.Strings(sorted)
+	h := sha256.New()
+	for _, f := range sorted {
+		fmt.Fprintln(h, f)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
 func (c *Chunker) chunkLLM(ctx context.Context, target core.Target) ([]core.Chunk, error) {
 	if c.LLMRegistry == nil {
 		return nil, fmt.Errorf("llm chunker requires a configured provider (set chunking.config.provider)")
@@ -122,17 +181,29 @@ func (c *Chunker) chunkLLM(ctx context.Context, target core.Target) ([]core.Chun
 		}}, nil
 	}
 
+	treeHash := hashFileTree(files)
+
+	// Check cache — reuse subsystem mapping if file tree hasn't changed
+	cached, _ := c.loadChunkerCache(target.Name)
+	if cached != nil && cached.TreeHash == treeHash {
+		slog.Info("llm chunker using cached subsystem mapping",
+			"target", target.Name,
+			"subsystems", len(cached.Subsystems),
+		)
+		return buildChunksFromSubsystems(target.Path, files, cached.Subsystems)
+	}
+
 	mode, _ := c.Spec.Config["mode"].(string)
 	if mode == "" {
 		mode = "agent"
 	}
 
-	var chunks []core.Chunk
+	var subsystems []llmSubsystem
 	switch mode {
 	case "agent":
-		chunks, err = c.chunkLLMAgent(ctx, target, provider, files, maxChunks)
+		subsystems, err = c.chunkLLMAgent(ctx, target, provider, files, maxChunks)
 	case "simple":
-		chunks, err = c.chunkLLMSimple(ctx, target, provider, files, maxChunks)
+		subsystems, err = c.chunkLLMSimple(ctx, target, provider, files, maxChunks)
 	default:
 		return nil, fmt.Errorf("unknown llm chunker mode: %s (use 'agent' or 'simple')", mode)
 	}
@@ -140,11 +211,19 @@ func (c *Chunker) chunkLLM(ctx context.Context, target core.Target) ([]core.Chun
 		return nil, err
 	}
 
-	return chunks, nil
+	// Persist the mapping
+	if saveErr := c.saveChunkerCache(target.Name, &chunkerCache{
+		TreeHash:   treeHash,
+		Subsystems: subsystems,
+	}); saveErr != nil {
+		slog.Warn("failed to cache chunker mapping", "error", saveErr)
+	}
+
+	return buildChunksFromSubsystems(target.Path, files, subsystems)
 }
 
 // chunkLLMAgent uses an agent loop with tools to explore the codebase.
-func (c *Chunker) chunkLLMAgent(ctx context.Context, target core.Target, provider llm.Provider, allFiles []string, maxChunks int) ([]core.Chunk, error) {
+func (c *Chunker) chunkLLMAgent(ctx context.Context, target core.Target, provider llm.Provider, allFiles []string, maxChunks int) ([]llmSubsystem, error) {
 	tctx := llmtools.ToolContext{TargetPath: target.Path}
 	builtinNames := []string{"read_file", "search", "list_files"}
 	var toolSet []llmtools.Tool
@@ -222,7 +301,6 @@ func (c *Chunker) chunkLLMAgent(ctx context.Context, target core.Target, provide
 		var toolResults []llm.ToolResult
 		for _, tc := range toolCalls {
 			if tc.Name == "report_subsystems" {
-				// Parse the subsystem report
 				c.LastUsage = totalUsage
 				c.LastUsage.Model = providerName(provider)
 
@@ -233,7 +311,11 @@ func (c *Chunker) chunkLLMAgent(ctx context.Context, target core.Target, provide
 					"tokens_out", totalUsage.OutputTokens,
 				)
 
-				return parseLLMSubsystemReport(target.Path, allFiles, tc.Input)
+				var report llmSubsystemReport
+				if err := json.Unmarshal(tc.Input, &report); err != nil {
+					return nil, fmt.Errorf("invalid report_subsystems input: %w", err)
+				}
+				return report.Subsystems, nil
 			}
 
 			// Execute built-in tool
@@ -273,7 +355,7 @@ func (c *Chunker) chunkLLMAgent(ctx context.Context, target core.Target, provide
 }
 
 // chunkLLMSimple sends the file tree in one shot.
-func (c *Chunker) chunkLLMSimple(ctx context.Context, target core.Target, provider llm.Provider, allFiles []string, maxChunks int) ([]core.Chunk, error) {
+func (c *Chunker) chunkLLMSimple(ctx context.Context, target core.Target, provider llm.Provider, allFiles []string, maxChunks int) ([]llmSubsystem, error) {
 	fileTree := buildFileTree(target.Path, allFiles)
 
 	system := llmChunkerSimpleSystem + fmt.Sprintf("\n\nReturn at most %d subsystems.", maxChunks)
@@ -305,7 +387,7 @@ func (c *Chunker) chunkLLMSimple(ctx context.Context, target core.Target, provid
 		"tokens_out", resp.Usage.OutputTokens,
 	)
 
-	return parseLLMChunks(target.Path, allFiles, text)
+	return parseLLMSubsystems(text)
 }
 
 func providerName(p llm.Provider) string {
@@ -374,16 +456,7 @@ type llmSubsystemReport struct {
 	Subsystems []llmSubsystem `json:"subsystems"`
 }
 
-func parseLLMSubsystemReport(root string, allFiles []string, input json.RawMessage) ([]core.Chunk, error) {
-	var report llmSubsystemReport
-	if err := json.Unmarshal(input, &report); err != nil {
-		return nil, fmt.Errorf("invalid report_subsystems input: %w", err)
-	}
-
-	return buildChunksFromSubsystems(root, allFiles, report.Subsystems)
-}
-
-func parseLLMChunks(root string, allFiles []string, text string) ([]core.Chunk, error) {
+func parseLLMSubsystems(text string) ([]llmSubsystem, error) {
 	text = strings.TrimSpace(text)
 	if strings.HasPrefix(text, "```") {
 		lines := strings.Split(text, "\n")
@@ -401,7 +474,7 @@ func parseLLMChunks(root string, allFiles []string, text string) ([]core.Chunk, 
 		return nil, fmt.Errorf("invalid JSON from LLM: %w\nResponse: %s", err, truncateStr(text, 500))
 	}
 
-	return buildChunksFromSubsystems(root, allFiles, subsystems)
+	return subsystems, nil
 }
 
 func buildChunksFromSubsystems(root string, allFiles []string, subsystems []llmSubsystem) ([]core.Chunk, error) {

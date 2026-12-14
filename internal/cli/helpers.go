@@ -82,6 +82,7 @@ func parseLabels(raw []string) (map[string]string, error) {
 func newEngine(cfg *config.Config) *engine.Engine {
 	store := fs.New(cfg.Store.Path)
 	eng := engine.New(cfg, store)
+	eng.Chunker.StorePath = cfg.Store.Path
 	eng.Registry = fs.NewFileRegistry(cfg.Store.Path)
 	eng.Logger = slog.Default()
 	if len(cfg.Hooks) > 0 {
