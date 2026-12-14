@@ -38,6 +38,7 @@ func newRootCmd() *cobra.Command {
 	cmd.AddCommand(newConfigCmd())
 	cmd.AddCommand(newGCCmd())
 	cmd.AddCommand(newChunksCmd())
+	cmd.AddCommand(newBaselineCmd())
 	cmd.AddCommand(newCompletionCmd())
 	cmd.AddCommand(newStatusCmd())
 	cmd.AddCommand(newVersionCmd())

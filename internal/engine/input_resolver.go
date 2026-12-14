@@ -34,11 +34,72 @@ func (e *Engine) resolveInputs(ctx context.Context, spec *core.ModuleSpec, curre
 				slog.Warn("@base qualifier used but no base ref configured", "module", spec.Name, "input", ref.Module)
 				continue
 			}
-			arts := e.resolveHistorical(ctx, target, ref.Module, baseRef)
+			arts := e.resolveBaseWithAncestry(ctx, target, ref.Module, baseRef)
+			result = append(result, arts...)
+		case core.QualifierBaseline:
+			arts := e.resolveBaseline(ctx, target, ref.Module)
 			result = append(result, arts...)
 		}
 	}
 	return result
+}
+
+const maxAncestryDepth = 5
+
+func (e *Engine) resolveBaseWithAncestry(ctx context.Context, target core.Target, moduleName string, startRef string) []core.Artifact {
+	if e.Store == nil {
+		return nil
+	}
+
+	visited := make(map[string]bool)
+	ref := startRef
+
+	for depth := 0; depth < maxAncestryDepth && ref != ""; depth++ {
+		if visited[ref] {
+			break
+		}
+		visited[ref] = true
+
+		arts := e.resolveHistorical(ctx, target, moduleName, ref)
+		if len(arts) > 0 {
+			return arts
+		}
+
+		ref = e.findBaseRefForRef(ctx, target.Name, ref)
+	}
+
+	slog.Debug("no successful snapshot found in base ancestry", "module", moduleName, "start_ref", startRef, "target", target.Name)
+	return nil
+}
+
+func (e *Engine) findBaseRefForRef(ctx context.Context, targetName string, ref string) string {
+	snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{Target: targetName, Ref: ref, Limit: 1})
+	if err != nil || len(snaps) == 0 {
+		return ""
+	}
+	return snaps[0].BaseRef
+}
+
+func (e *Engine) resolveBaseline(ctx context.Context, target core.Target, moduleName string) []core.Artifact {
+	if e.Store == nil {
+		return nil
+	}
+	snapID, err := e.Store.GetBaseline(ctx, target.Name)
+	if err != nil || snapID == "" {
+		slog.Debug("no baseline set", "module", moduleName, "target", target.Name)
+		return nil
+	}
+	snap, err := e.Store.GetSnapshot(ctx, snapID)
+	if err != nil {
+		slog.Warn("baseline snapshot not found", "id", snapID, "error", err)
+		return nil
+	}
+	prov, ok := snap.Provenance[moduleName]
+	if !ok || prov.Status != core.StatusSuccess {
+		slog.Debug("baseline snapshot has no successful run for module", "module", moduleName, "snapshot", snapID)
+		return nil
+	}
+	return e.artifactsFromSnapshot(ctx, snap, moduleName)
 }
 
 func (e *Engine) resolveHistorical(ctx context.Context, target core.Target, moduleName string, ref string) []core.Artifact {

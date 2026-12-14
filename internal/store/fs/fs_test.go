@@ -313,3 +313,48 @@ func TestGetLatestSnapshotEmpty(t *testing.T) {
 		t.Fatal("expected error for target with no snapshots")
 	}
 }
+
+func TestBaseline_SetShowClear(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	got, err := store.GetBaseline(ctx, "test-target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "" {
+		t.Fatalf("expected empty baseline, got %q", got)
+	}
+
+	if err := store.SetBaseline(ctx, "test-target", "snap-abc123"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = store.GetBaseline(ctx, "test-target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "snap-abc123" {
+		t.Fatalf("expected snap-abc123, got %q", got)
+	}
+
+	if err := store.SetBaseline(ctx, "test-target", "snap-def456"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = store.GetBaseline(ctx, "test-target")
+	if got != "snap-def456" {
+		t.Fatalf("expected snap-def456 after overwrite, got %q", got)
+	}
+
+	if err := store.ClearBaseline(ctx, "test-target"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = store.GetBaseline(ctx, "test-target")
+	if got != "" {
+		t.Fatalf("expected empty after clear, got %q", got)
+	}
+
+	if err := store.ClearBaseline(ctx, "test-target"); err != nil {
+		t.Fatal("clear on nonexistent should not error")
+	}
+}

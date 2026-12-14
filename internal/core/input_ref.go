@@ -8,6 +8,7 @@ const (
 	QualifierNone     InputQualifier = ""
 	QualifierPrevious InputQualifier = "previous"
 	QualifierBase     InputQualifier = "base"
+	QualifierBaseline InputQualifier = "baseline"
 )
 
 type InputRef struct {
@@ -20,7 +21,7 @@ func ParseInputRef(s string) InputRef {
 		mod := s[:idx]
 		qual := InputQualifier(s[idx+1:])
 		switch qual {
-		case QualifierPrevious, QualifierBase:
+		case QualifierPrevious, QualifierBase, QualifierBaseline:
 			return InputRef{Module: mod, Qualifier: qual}
 		}
 	}

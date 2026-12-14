@@ -11,6 +11,7 @@ func TestParseInputRef(t *testing.T) {
 		{"sca", "sca", QualifierNone},
 		{"sca@previous", "sca", QualifierPrevious},
 		{"sca@base", "sca", QualifierBase},
+		{"sca@baseline", "sca", QualifierBaseline},
 		{"sca@unknown", "sca@unknown", QualifierNone},
 		{"@previous", "@previous", QualifierNone},
 		{"deep-review@previous", "deep-review", QualifierPrevious},
