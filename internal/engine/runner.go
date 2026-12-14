@@ -33,6 +33,7 @@ type RunOpts struct {
 	ArtifactsDir   string
 	EffectiveTags  map[string]string
 	TagPolicy      *config.TagPolicy
+	RunContext     *core.RunContext
 }
 
 func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Target, chunk *core.Chunk, opts *RunOpts) (*core.ModuleResult, error) {
@@ -51,9 +52,11 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 
 	var effectiveTags map[string]string
 	var tagPolicy *config.TagPolicy
+	var runContext *core.RunContext
 	if opts != nil {
 		effectiveTags = opts.EffectiveTags
 		tagPolicy = opts.TagPolicy
+		runContext = opts.RunContext
 	}
 
 	input := protocol.ExecInput{
@@ -63,6 +66,7 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 		Chunk:          chunk,
 		Config:         spec.Config,
 		Tags:           effectiveTags,
+		RunContext:     runContext,
 		ArtifactsDir:   artifactsDir,
 		InputArtifacts: inputArtifacts,
 		Cache:          cacheInfo,

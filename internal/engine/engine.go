@@ -15,15 +15,16 @@ import (
 )
 
 type Engine struct {
-	Config   *config.Config
-	Store    core.Store
-	Registry core.Registry
-	Runner   *Runner
-	Chunker  *Chunker
-	HookBus  *hook.Bus
-	Logger   *slog.Logger
-	Force    bool
-	DryRun   bool
+	Config     *config.Config
+	Store      core.Store
+	Registry   core.Registry
+	Runner     *Runner
+	Chunker    *Chunker
+	HookBus    *hook.Bus
+	Logger     *slog.Logger
+	RunContext *core.RunContext
+	Force      bool
+	DryRun     bool
 }
 
 func New(cfg *config.Config, store core.Store) *Engine {
@@ -103,6 +104,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		AllChanged:     true,
 		ArtifactsDir:   absStoreDir,
 		TagPolicy:      tagPolicy,
+		RunContext:     e.RunContext,
 	}
 
 	var combined core.ModuleResult

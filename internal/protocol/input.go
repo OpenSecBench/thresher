@@ -17,7 +17,8 @@ type ExecInput struct {
 	Chunk   *core.Chunk       `json:"chunk,omitempty"`
 	Config  map[string]any    `json:"config,omitempty"`
 	Event   *core.Event       `json:"event,omitempty"`
-	Tags    map[string]string `json:"tags,omitempty"`
+	Tags       map[string]string `json:"tags,omitempty"`
+	RunContext *core.RunContext  `json:"run_context,omitempty"`
 
 	ArtifactsDir      string          `json:"artifacts_dir,omitempty"`
 	PreviousArtifacts []core.Artifact `json:"previous_artifacts,omitempty"`

@@ -21,6 +21,7 @@ type Config struct {
 	Hooks      []core.HookSpec       `yaml:"hooks,omitempty"`
 	Defaults   DefaultsConfig        `yaml:"defaults,omitempty"`
 	FrozenTags []string              `yaml:"frozen_tags,omitempty"`
+	RunCtx     RunContextConfig      `yaml:"run_context,omitempty"`
 }
 
 type TargetConfig struct {
@@ -57,6 +58,12 @@ type PipelineSpec struct {
 type DefaultsConfig struct {
 	Timeout time.Duration `yaml:"timeout,omitempty"`
 	Force   bool          `yaml:"force,omitempty"`
+}
+
+type RunContextConfig struct {
+	Mode     string            `yaml:"mode,omitempty"`
+	Trigger  string            `yaml:"trigger,omitempty"`
+	Metadata map[string]string `yaml:"metadata,omitempty"`
 }
 
 func (c *CacheConfig) IsEnabled() bool {
