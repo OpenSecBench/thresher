@@ -82,6 +82,12 @@ func (r *Registry) Get(name string) (Provider, error) {
 	return p, nil
 }
 
+func (r *Registry) Register(name string, provider Provider) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.providers[name] = provider
+}
+
 func (r *Registry) Has(name string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
