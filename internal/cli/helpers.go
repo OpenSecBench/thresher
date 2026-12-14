@@ -112,6 +112,7 @@ func newEngine(cfg *config.Config) *engine.Engine {
 			eng.LLMRunner.Logger = slog.Default()
 			eng.LLMRunner.KBStores = initKBStores(cfg)
 			eng.LLMRunner.KBConfigs = cfg.Knowledge
+			eng.Chunker.LLMRegistry = registry
 		}
 	}
 

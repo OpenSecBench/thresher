@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/llm"
 	"github.com/opensecbench/thresher/internal/protocol"
 )
 
@@ -27,8 +28,9 @@ var defaultIgnores = map[string]bool{
 }
 
 type Chunker struct {
-	Spec      core.ChunkerSpec
-	LastUsage core.Usage
+	Spec        core.ChunkerSpec
+	LLMRegistry *llm.Registry
+	LastUsage   core.Usage
 }
 
 func NewChunker(spec core.ChunkerSpec) *Chunker {
@@ -45,6 +47,8 @@ func (c *Chunker) Chunk(ctx context.Context, target core.Target) ([]core.Chunk, 
 		return c.chunkWhole(target)
 	case "by-directory":
 		return c.chunkByDirectory(target)
+	case "llm":
+		return c.chunkLLM(ctx, target)
 	default:
 		return nil, fmt.Errorf("unknown chunking strategy: %s", c.Spec.Strategy)
 	}
