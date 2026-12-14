@@ -31,8 +31,8 @@ type RunOpts struct {
 	ChangedFiles   []string
 	AllChanged     bool
 	ArtifactsDir   string
-	EffectiveTags  map[string]string
-	TagPolicy      *config.TagPolicy
+	EffectiveLabels map[string]string
+	LabelPolicy     *config.LabelPolicy
 	RunContext     *core.RunContext
 }
 
@@ -50,12 +50,12 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 		}
 	}
 
-	var effectiveTags map[string]string
-	var tagPolicy *config.TagPolicy
+	var effectiveLabels map[string]string
+	var labelPolicy *config.LabelPolicy
 	var runContext *core.RunContext
 	if opts != nil {
-		effectiveTags = opts.EffectiveTags
-		tagPolicy = opts.TagPolicy
+		effectiveLabels = opts.EffectiveLabels
+		labelPolicy = opts.LabelPolicy
 		runContext = opts.RunContext
 	}
 
@@ -65,7 +65,7 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 		Target:         target,
 		Chunk:          chunk,
 		Config:         spec.Config,
-		Tags:           effectiveTags,
+		Labels:         effectiveLabels,
 		RunContext:     runContext,
 		ArtifactsDir:   artifactsDir,
 		InputArtifacts: inputArtifacts,
@@ -135,7 +135,7 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 	if chunk != nil {
 		engineTags["thresher.chunk"] = chunk.Name
 	}
-	baseTags := config.MergeTags(effectiveTags, engineTags)
+	baseTags := config.MergeLabels(effectiveLabels, engineTags)
 
 	now := time.Now()
 	parseErr := protocol.ParseNDJSON(&stdout, protocol.FilteredHandler(protocol.ContextModule, func(msg protocol.OutputMessage) error {
@@ -157,19 +157,19 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 				if chunk != nil {
 					f.Metadata["chunk"] = chunk.Name
 				}
-				if tagPolicy != nil {
-					f.Tags = tagPolicy.Merge(baseTags, f.Tags)
+				if labelPolicy != nil {
+					f.Labels = labelPolicy.Merge(baseTags, f.Labels)
 				} else {
-					f.Tags = config.MergeTags(baseTags, f.Tags)
+					f.Labels = config.MergeLabels(baseTags, f.Labels)
 				}
 				result.Findings = append(result.Findings, f)
 			}
 		case protocol.MsgArtifact:
 			if msg.Artifact != nil {
-				if tagPolicy != nil {
-					msg.Artifact.Tags = tagPolicy.Merge(baseTags, msg.Artifact.Tags)
+				if labelPolicy != nil {
+					msg.Artifact.Labels = labelPolicy.Merge(baseTags, msg.Artifact.Labels)
 				} else {
-					msg.Artifact.Tags = config.MergeTags(baseTags, msg.Artifact.Tags)
+					msg.Artifact.Labels = config.MergeLabels(baseTags, msg.Artifact.Labels)
 				}
 				art, err := r.storeArtifact(ctx, spec, target, chunk, msg.Artifact, now)
 				if err != nil {
@@ -205,7 +205,7 @@ func (r *Runner) storeArtifact(ctx context.Context, spec core.ModuleSpec, target
 		Target:    target.Name,
 		Ref:       target.Ref,
 		CreatedAt: now,
-		Tags:      out.Tags,
+		Labels:    out.Labels,
 		Provenance: core.Provenance{
 			Command:   spec.Command,
 			Args:      spec.Args,

@@ -17,7 +17,7 @@ type ExecInput struct {
 	Chunk   *Chunk            `json:"chunk,omitempty"`
 	Config  map[string]any    `json:"config,omitempty"`
 	Event   *Event            `json:"event,omitempty"`
-	Tags       map[string]string `json:"tags,omitempty"`
+	Labels     map[string]string `json:"labels,omitempty"`
 	RunContext *RunContext       `json:"run_context,omitempty"`
 
 	ArtifactsDir      string     `json:"artifacts_dir,omitempty"`
@@ -41,14 +41,14 @@ type Target struct {
 	Path     string            `json:"path"`
 	Remote   string            `json:"remote,omitempty"`
 	Ref      string            `json:"ref,omitempty"`
-	Tags map[string]string `json:"tags,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 type Chunk struct {
-	Name  string            `json:"name"`
-	Files []string          `json:"files"`
-	Hash  string            `json:"hash"`
-	Tags  map[string]string `json:"tags,omitempty"`
+	Name   string            `json:"name"`
+	Files  []string          `json:"files"`
+	Hash   string            `json:"hash"`
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 type Artifact struct {
@@ -57,7 +57,7 @@ type Artifact struct {
 	Source    string            `json:"source"`
 	Path      string            `json:"path"`
 	CreatedAt string            `json:"created_at"`
-	Tags      map[string]string `json:"tags,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
 }
 
 type CacheInfo struct {
@@ -96,7 +96,8 @@ type FindingOutput struct {
 	Title        string            `json:"title"`
 	Description  string            `json:"description,omitempty"`
 	Location     *Location         `json:"location,omitempty"`
-	Tags         map[string]string `json:"tags,omitempty"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	Tags         []string          `json:"tags,omitempty"`
 	Metadata     map[string]any    `json:"metadata,omitempty"`
 	Status       string            `json:"status,omitempty"`
 	StatusDetail *StatusDetail     `json:"status_detail,omitempty"`
@@ -128,7 +129,7 @@ type Location struct {
 
 type ArtifactOutput struct {
 	Kind    string            `json:"kind"`
-	Tags    map[string]string `json:"tags,omitempty"`
+	Labels  map[string]string `json:"labels,omitempty"`
 	Inline  bool              `json:"inline"`
 	Content string            `json:"content,omitempty"`
 	Path    string            `json:"path,omitempty"`

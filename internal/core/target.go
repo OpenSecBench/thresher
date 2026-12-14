@@ -14,5 +14,5 @@ type Target struct {
 	Path   string            `json:"path" yaml:"path"`
 	Remote string            `json:"remote,omitempty" yaml:"remote,omitempty"`
 	Ref    string            `json:"ref,omitempty" yaml:"ref,omitempty"`
-	Tags   map[string]string `json:"tags,omitempty" yaml:"tags,omitempty"`
+	Labels map[string]string `json:"labels,omitempty" yaml:"labels,omitempty"`
 }

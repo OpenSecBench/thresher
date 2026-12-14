@@ -299,7 +299,7 @@ func (r *LLMRunner) buildPromptContext(spec core.ModuleSpec, target core.Target,
 		},
 		Code:     code,
 		Findings: llm.FormatUpstreamFindings(upstreamFindings),
-		Tags:     make(map[string]string),
+		Labels:   make(map[string]string),
 		Config:   spec.Config,
 		Focus:    spec.Prompt.Focus,
 	}
@@ -312,7 +312,7 @@ func (r *LLMRunner) buildPromptContext(spec core.ModuleSpec, target core.Target,
 	}
 
 	if opts != nil {
-		pctx.Tags = opts.EffectiveTags
+		pctx.Labels = opts.EffectiveLabels
 		if opts.RunContext != nil {
 			pctx.RunContext = &llm.RunContextInfo{
 				Mode:    string(opts.RunContext.Mode),
@@ -415,12 +415,12 @@ func (r *LLMRunner) applyFindingMetadata(findings []core.Finding, spec core.Modu
 			findings[i].Metadata["chunk"] = chunk.Name
 		}
 
-		if opts != nil && opts.TagPolicy != nil {
-			baseTags := config.MergeTags(opts.EffectiveTags, map[string]string{
+		if opts != nil && opts.LabelPolicy != nil {
+			baseLabels := config.MergeLabels(opts.EffectiveLabels, map[string]string{
 				"thresher.source": core.FormatSource(core.SourceModule, spec.Name),
 				"thresher.scope":  spec.Scope,
 			})
-			findings[i].Tags = opts.TagPolicy.Merge(baseTags, findings[i].Tags)
+			findings[i].Labels = opts.LabelPolicy.Merge(baseLabels, findings[i].Labels)
 		}
 	}
 }

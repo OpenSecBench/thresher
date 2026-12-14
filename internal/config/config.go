@@ -21,7 +21,7 @@ type Config struct {
 	Pipelines  []PipelineSpec        `yaml:"pipelines,omitempty"`
 	Hooks      []core.HookSpec       `yaml:"hooks,omitempty"`
 	Defaults   DefaultsConfig        `yaml:"defaults,omitempty"`
-	FrozenTags []string              `yaml:"frozen_tags,omitempty"`
+	FrozenLabels []string            `yaml:"frozen_labels,omitempty"`
 	RunCtx     RunContextConfig      `yaml:"run_context,omitempty"`
 
 	Dir string `yaml:"-" json:"-"`
@@ -42,7 +42,7 @@ type TargetConfig struct {
 	Remote string            `yaml:"remote,omitempty"`
 	Ref    string            `yaml:"ref,omitempty"`
 	Kind   string            `yaml:"kind,omitempty"`
-	Tags   map[string]string `yaml:"tags,omitempty"`
+	Labels map[string]string `yaml:"labels,omitempty"`
 }
 
 type StoreConfig struct {
@@ -64,7 +64,7 @@ type CacheConfig struct {
 type PipelineSpec struct {
 	Name    string            `yaml:"name"`
 	Modules []string          `yaml:"modules"`
-	Tags    map[string]string `yaml:"tags,omitempty"`
+	Labels  map[string]string `yaml:"labels,omitempty"`
 }
 
 type DefaultsConfig struct {
@@ -296,12 +296,12 @@ func (c *Config) ResolveTarget() core.Target {
 		Path:   c.Target.Path,
 		Remote: c.Target.Remote,
 		Ref:    c.Target.Ref,
-		Tags:   c.Target.Tags,
+		Labels: c.Target.Labels,
 	}
 }
 
-func (c *Config) TagPolicy() *TagPolicy {
-	return NewTagPolicy(c.FrozenTags)
+func (c *Config) LabelPolicy() *LabelPolicy {
+	return NewLabelPolicy(c.FrozenLabels)
 }
 
 func (c *Config) IsMultiTarget() bool {
@@ -324,7 +324,7 @@ func (c *Config) ResolveTargets() []core.Target {
 			Path:   tc.Path,
 			Remote: tc.Remote,
 			Ref:    tc.Ref,
-			Tags:   tc.Tags,
+			Labels: tc.Labels,
 		})
 	}
 	return targets

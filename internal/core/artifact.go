@@ -10,7 +10,7 @@ type Artifact struct {
 	Chunk       string            `json:"chunk,omitempty"`
 	Ref         string            `json:"ref,omitempty"`
 	CreatedAt   time.Time         `json:"created_at"`
-	Tags        map[string]string `json:"tags,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
 	Path        string            `json:"path"`
 	Size        int64             `json:"size"`
 	Hash        string            `json:"hash"`

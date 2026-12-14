@@ -158,7 +158,7 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 						"severity":   string(findings[i].Severity),
 						"title":      findings[i].Title,
 					},
-				}, findings[i].Tags)
+				}, findings[i].Labels)
 			}
 
 			if err := e.Store.WriteFinding(ctx, findings[i]); err != nil {
@@ -191,7 +191,7 @@ func (e *Engine) Import(ctx context.Context, filePaths []string, source string, 
 						"title":      ef.Title,
 						"rule_id":    ef.RuleID,
 					},
-				}, ef.Tags)
+				}, ef.Labels)
 			}
 		}
 	}

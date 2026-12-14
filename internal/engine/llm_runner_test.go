@@ -86,7 +86,7 @@ func TestLLMRunnerSimpleMode(t *testing.T) {
 	}
 
 	result, err := runner.Run(context.Background(), spec, target, chunk, &RunOpts{
-		EffectiveTags: map[string]string{"env": "test"},
+		EffectiveLabels: map[string]string{"env": "test"},
 	})
 
 	if err != nil {
@@ -184,7 +184,7 @@ func TestLLMRunnerAgentMode(t *testing.T) {
 	}
 
 	result, err := runner.Run(context.Background(), spec, target, chunk, &RunOpts{
-		EffectiveTags: map[string]string{},
+		EffectiveLabels: map[string]string{},
 	})
 
 	if err != nil {
@@ -254,7 +254,7 @@ func TestLLMRunnerBudgetEnforcement(t *testing.T) {
 	chunk := &core.Chunk{Name: "c1", Files: []string{"test.go"}}
 
 	result, err := runner.Run(context.Background(), spec, target, chunk, &RunOpts{
-		EffectiveTags: map[string]string{},
+		EffectiveLabels: map[string]string{},
 	})
 
 	if err != nil {

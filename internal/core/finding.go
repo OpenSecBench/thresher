@@ -58,7 +58,8 @@ type Finding struct {
 	Title        string            `json:"title"`
 	Description  string            `json:"description,omitempty"`
 	Location     *Location         `json:"location,omitempty"`
-	Tags         map[string]string `json:"tags,omitempty"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	Tags         []string          `json:"tags,omitempty"`
 	Metadata     map[string]any    `json:"metadata,omitempty"`
 	FirstSeen    time.Time         `json:"first_seen"`
 	LastSeen     time.Time         `json:"last_seen"`

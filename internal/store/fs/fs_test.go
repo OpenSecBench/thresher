@@ -28,7 +28,7 @@ func TestWriteAndReadArtifact(t *testing.T) {
 		Kind:   "text",
 		Source: "test-module",
 		Target: "test-target",
-		Tags:   map[string]string{"label": "test"},
+		Labels: map[string]string{"label": "test"},
 	}
 	content := "hello world"
 

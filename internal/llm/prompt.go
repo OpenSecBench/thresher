@@ -17,7 +17,7 @@ type PromptContext struct {
 	Chunk      *ChunkInfo
 	Code       string
 	Findings   []FindingInfo
-	Tags       map[string]string
+	Labels     map[string]string
 	RunContext *RunContextInfo
 	Config     map[string]any
 	Focus      []string

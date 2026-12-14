@@ -104,15 +104,15 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		return nil, fmt.Errorf("module %q is type 'llm' but no LLM providers are configured", moduleName)
 	}
 
-	tagPolicy := e.Config.TagPolicy()
-	baseTags := config.MergeTags(target.Tags, spec.Tags)
+	labelPolicy := e.Config.LabelPolicy()
+	baseTags := config.MergeLabels(target.Labels, spec.Labels)
 
 	absStoreDir, _ := filepath.Abs(e.Config.Store.Path)
 	opts := &RunOpts{
 		InputArtifacts: myInputArtifacts,
 		AllChanged:     true,
 		ArtifactsDir:   absStoreDir,
-		TagPolicy:      tagPolicy,
+		LabelPolicy:    labelPolicy,
 		RunContext:     e.RunContext,
 	}
 
@@ -142,7 +142,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 				"chunk", ch.Name,
 				"module", moduleName,
 			)
-			opts.EffectiveTags = config.MergeTags(baseTags, ch.Tags)
+			opts.EffectiveLabels = config.MergeLabels(baseTags, ch.Labels)
 			var result *core.ModuleResult
 			var err error
 			if spec.IsLLM() {
@@ -158,7 +158,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 			mergeResult(&combined, result)
 		}
 	} else {
-		opts.EffectiveTags = baseTags
+		opts.EffectiveLabels = baseTags
 		var result *core.ModuleResult
 		var err error
 		if spec.IsLLM() {
@@ -218,7 +218,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 						"severity":   string(f.Severity),
 						"title":      f.Title,
 					},
-				}, f.Tags)
+				}, f.Labels)
 			}
 		}
 		eventData := map[string]any{
@@ -444,11 +444,11 @@ func mergeResult(combined, result *core.ModuleResult) {
 	}
 }
 
-func (e *Engine) fireHook(ctx context.Context, event core.Event, eventTags map[string]string) {
+func (e *Engine) fireHook(ctx context.Context, event core.Event, eventLabels map[string]string) {
 	if e.HookBus != nil {
 		target := e.Config.ResolveTarget()
 		e.HookBus.SetTarget(target)
-		e.HookBus.SetEventTags(eventTags)
+		e.HookBus.SetEventLabels(eventLabels)
 		hookFindings := e.HookBus.Fire(ctx, event)
 		for _, f := range hookFindings {
 			if f.ID == "" {
@@ -553,7 +553,7 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 					"title":      f.Title,
 					"rule_id":    f.RuleID,
 				},
-			}, f.Tags)
+			}, f.Labels)
 		}
 	}
 }

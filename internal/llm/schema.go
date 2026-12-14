@@ -50,9 +50,9 @@ var ReportFindingsSchema = json.RawMessage(`{
 						"description": "Your confidence this is a real issue"
 					},
 					"tags": {
-						"type": "object",
-						"additionalProperties": { "type": "string" },
-						"description": "Optional key-value tags for this finding (e.g. reachability: confirmed, attack_vector: network)"
+						"type": "array",
+						"items": { "type": "string" },
+						"description": "Optional flat tags for this finding (e.g. reachable, network-accessible, auth-required)"
 					}
 				},
 				"required": ["rule_id", "severity", "title", "file", "start_line", "description", "confidence"]
@@ -83,7 +83,7 @@ type SchemaFinding struct {
 	EndLine     int               `json:"end_line,omitempty"`
 	Description string            `json:"description"`
 	Confidence  string            `json:"confidence"`
-	Tags        map[string]string `json:"tags,omitempty"`
+	Tags        []string          `json:"tags,omitempty"`
 }
 
 func ExtractFindings(toolInput json.RawMessage) ([]core.Finding, error) {

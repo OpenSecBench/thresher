@@ -16,7 +16,7 @@ func newFindingsCmd() *cobra.Command {
 		module    string
 		status    string
 		formatStr string
-		tagFlags  []string
+		labelFlags []string
 	)
 
 	cmd := &cobra.Command{
@@ -31,7 +31,7 @@ func newFindingsCmd() *cobra.Command {
 			eng := newEngine(cfg)
 			ctx := context.Background()
 
-			filterTags, err := parseTags(tagFlags)
+			filterLabels, err := parseLabels(labelFlags)
 			if err != nil {
 				return err
 			}
@@ -39,7 +39,7 @@ func newFindingsCmd() *cobra.Command {
 			q := core.FindingQuery{
 				Source:   module,
 				Severity: core.Severity(severity),
-				Tags:     filterTags,
+				Labels:   filterLabels,
 			}
 			if status != "all" {
 				q.Status = core.FindingStatus(status)
@@ -72,7 +72,7 @@ func newFindingsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&module, "module", "", "filter by source module")
 	cmd.Flags().StringVar(&status, "status", "open", "filter by status (open, fixed, absent, suppressed, all)")
 	cmd.Flags().StringVarP(&formatStr, "format", "f", "text", "output format (text, json, csv, sarif)")
-	cmd.Flags().StringArrayVar(&tagFlags, "tag", nil, "filter by tag (key=value), repeatable")
+	cmd.Flags().StringArrayVar(&labelFlags, "label", nil, "filter by label (key=value), repeatable")
 
 	cmd.AddCommand(newSuppressCmd())
 	cmd.AddCommand(newDiffCmd())

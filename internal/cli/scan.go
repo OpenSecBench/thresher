@@ -21,7 +21,7 @@ func newScanCmd() *cobra.Command {
 		dryRun         bool
 		output         string
 		concurrency    int
-		tagFlags       []string
+		labelFlags     []string
 		mode           string
 		trigger        string
 		baseRef        string
@@ -37,12 +37,12 @@ func newScanCmd() *cobra.Command {
 				return err
 			}
 
-			cliTags, err := parseTags(tagFlags)
+			cliLabels, err := parseLabels(labelFlags)
 			if err != nil {
 				return err
 			}
-			if len(cliTags) > 0 {
-				cfg.Target.Tags = config.MergeTags(cfg.Target.Tags, cliTags)
+			if len(cliLabels) > 0 {
+				cfg.Target.Labels = config.MergeLabels(cfg.Target.Labels, cliLabels)
 			}
 
 			rc := buildRunContext(cfg, mode, trigger, baseRef)
@@ -115,7 +115,7 @@ func newScanCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would run")
 	cmd.Flags().StringVarP(&output, "output", "o", "text", "output format (text, json)")
 	cmd.Flags().IntVar(&concurrency, "concurrency", 4, "max parallel targets for multi-target scans")
-	cmd.Flags().StringArrayVar(&tagFlags, "tag", nil, "add tag (key=value), repeatable")
+	cmd.Flags().StringArrayVar(&labelFlags, "label", nil, "add label (key=value), repeatable")
 	cmd.Flags().StringVar(&mode, "mode", "", "execution mode (local, ci) — overrides detection")
 	cmd.Flags().StringVar(&trigger, "trigger", "", "run trigger (manual, pull_request, push, schedule) — overrides detection")
 	cmd.Flags().StringVar(&baseRef, "base-ref", "", "base ref for diff-aware modules — overrides detection")

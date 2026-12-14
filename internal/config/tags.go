@@ -5,26 +5,26 @@ import (
 	"strings"
 )
 
-type TagPolicy struct {
+type LabelPolicy struct {
 	frozen map[string]bool
 }
 
-func NewTagPolicy(frozenKeys []string) *TagPolicy {
+func NewLabelPolicy(frozenKeys []string) *LabelPolicy {
 	frozen := make(map[string]bool, len(frozenKeys))
 	for _, k := range frozenKeys {
 		frozen[k] = true
 	}
-	return &TagPolicy{frozen: frozen}
+	return &LabelPolicy{frozen: frozen}
 }
 
-func (p *TagPolicy) IsFrozen(key string) bool {
+func (p *LabelPolicy) IsFrozen(key string) bool {
 	if p.frozen[key] {
 		return true
 	}
 	return strings.HasPrefix(key, "thresher.")
 }
 
-func (p *TagPolicy) Merge(base, overlay map[string]string) map[string]string {
+func (p *LabelPolicy) Merge(base, overlay map[string]string) map[string]string {
 	result := make(map[string]string, len(base)+len(overlay))
 	for k, v := range base {
 		result[k] = v
@@ -32,7 +32,7 @@ func (p *TagPolicy) Merge(base, overlay map[string]string) map[string]string {
 	for k, v := range overlay {
 		if p.IsFrozen(k) {
 			if existing, ok := result[k]; ok && existing != v {
-				slog.Debug("frozen tag override dropped", "key", k, "attempted", v, "kept", existing)
+				slog.Debug("frozen label override dropped", "key", k, "attempted", v, "kept", existing)
 			}
 			continue
 		}
@@ -41,7 +41,7 @@ func (p *TagPolicy) Merge(base, overlay map[string]string) map[string]string {
 	return result
 }
 
-func MergeTags(layers ...map[string]string) map[string]string {
+func MergeLabels(layers ...map[string]string) map[string]string {
 	size := 0
 	for _, l := range layers {
 		size += len(l)
@@ -50,6 +50,20 @@ func MergeTags(layers ...map[string]string) map[string]string {
 	for _, layer := range layers {
 		for k, v := range layer {
 			result[k] = v
+		}
+	}
+	return result
+}
+
+func MergeTags(lists ...[]string) []string {
+	seen := make(map[string]bool)
+	var result []string
+	for _, list := range lists {
+		for _, t := range list {
+			if !seen[t] {
+				seen[t] = true
+				result = append(result, t)
+			}
 		}
 	}
 	return result

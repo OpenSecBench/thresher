@@ -10,6 +10,6 @@ type HookSpec struct {
 	Timeout   time.Duration     `yaml:"timeout,omitempty" json:"timeout,omitempty"`
 	Retries   int               `yaml:"retries,omitempty" json:"retries,omitempty"`
 	Config    map[string]any    `yaml:"config,omitempty" json:"config,omitempty"`
-	Tags      map[string]string `yaml:"tags,omitempty" json:"tags,omitempty"`
-	MatchTags map[string]string `yaml:"match_tags,omitempty" json:"match_tags,omitempty"`
+	Labels      map[string]string `yaml:"labels,omitempty" json:"labels,omitempty"`
+	MatchLabels map[string]string `yaml:"match_labels,omitempty" json:"match_labels,omitempty"`
 }

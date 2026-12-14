@@ -14,7 +14,7 @@ func newArtifactsCmd() *cobra.Command {
 		moduleName string
 		kind       string
 		formatStr  string
-		tagFlags   []string
+		labelFlags []string
 	)
 
 	cmd := &cobra.Command{
@@ -29,7 +29,7 @@ func newArtifactsCmd() *cobra.Command {
 			eng := newEngine(cfg)
 			ctx := context.Background()
 
-			filterTags, err := parseTags(tagFlags)
+			filterLabels, err := parseLabels(labelFlags)
 			if err != nil {
 				return err
 			}
@@ -38,7 +38,7 @@ func newArtifactsCmd() *cobra.Command {
 				Target: cfg.Target.Name,
 				Source: moduleName,
 				Kind:   kind,
-				Tags:   filterTags,
+				Labels: filterLabels,
 			}
 			artifacts, err := eng.Store.ListArtifacts(ctx, q)
 			if err != nil {
@@ -60,7 +60,7 @@ func newArtifactsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&moduleName, "module", "", "filter by source module")
 	cmd.Flags().StringVar(&kind, "kind", "", "filter by artifact kind")
 	cmd.Flags().StringVarP(&formatStr, "format", "f", "text", "output format (text, json)")
-	cmd.Flags().StringArrayVar(&tagFlags, "tag", nil, "filter by tag (key=value), repeatable")
+	cmd.Flags().StringArrayVar(&labelFlags, "label", nil, "filter by label (key=value), repeatable")
 
 	return cmd
 }

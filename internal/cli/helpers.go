@@ -61,19 +61,19 @@ func enrichTargetFromGit(cfg *config.Config) {
 	}
 }
 
-func parseTags(raw []string) (map[string]string, error) {
+func parseLabels(raw []string) (map[string]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	tags := make(map[string]string, len(raw))
+	labels := make(map[string]string, len(raw))
 	for _, s := range raw {
 		k, v, ok := strings.Cut(s, "=")
 		if !ok || k == "" {
-			return nil, fmt.Errorf("invalid tag %q: expected key=value", s)
+			return nil, fmt.Errorf("invalid label %q: expected key=value", s)
 		}
-		tags[k] = v
+		labels[k] = v
 	}
-	return tags, nil
+	return labels, nil
 }
 
 func newEngine(cfg *config.Config) *engine.Engine {

@@ -175,7 +175,7 @@ func (s *FSStore) ListArtifacts(_ context.Context, q core.ArtifactQuery) ([]core
 			if q.Kind != "" && a.Kind != q.Kind {
 				continue
 			}
-			if !matchTags(a.Tags, q.Tags) {
+			if !matchLabels(a.Labels, q.Labels) {
 				continue
 			}
 			results = append(results, a)
@@ -302,7 +302,7 @@ func (s *FSStore) ListFindings(_ context.Context, q core.FindingQuery) ([]core.F
 					continue
 				}
 			}
-			if !matchTags(f.Tags, q.Tags) {
+			if !matchLabels(f.Labels, q.Labels) {
 				continue
 			}
 			results = append(results, f)
@@ -541,7 +541,7 @@ func readJSON[T any](path string) (T, error) {
 	return v, nil
 }
 
-func matchTags(actual, required map[string]string) bool {
+func matchLabels(actual, required map[string]string) bool {
 	for k, v := range required {
 		av, ok := actual[k]
 		if !ok {

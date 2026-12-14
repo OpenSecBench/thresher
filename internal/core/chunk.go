@@ -5,7 +5,7 @@ type Chunk struct {
 	Files    []string          `json:"files"`
 	Hash     string            `json:"hash"`
 	ByteSize int64             `json:"byte_size,omitempty"`
-	Tags     map[string]string `json:"tags,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
 }
 
 type ChunkerSpec struct {

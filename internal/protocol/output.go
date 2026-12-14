@@ -91,7 +91,7 @@ type UsageOutput struct {
 
 type ArtifactOutput struct {
 	Kind    string            `json:"kind"`
-	Tags    map[string]string `json:"tags,omitempty"`
+	Labels  map[string]string `json:"labels,omitempty"`
 	Inline  bool              `json:"inline"`
 	Content string            `json:"content,omitempty"`
 	Path    string            `json:"path,omitempty"`

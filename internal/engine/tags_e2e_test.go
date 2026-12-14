@@ -31,7 +31,7 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"high","title":"F
 		Target: config.TargetConfig{
 			Path: targetDir,
 			Name: "test",
-			Tags: map[string]string{
+			Labels: map[string]string{
 				"exposure":    "external",
 				"team":        "platform",
 				"criticality": "high",
@@ -41,7 +41,7 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"high","title":"F
 			Name:    "gosec",
 			Command: script,
 			Timeout: 10 * time.Second,
-			Tags: map[string]string{
+			Labels: map[string]string{
 				"type":  "sast",
 				"speed": "fast",
 			},
@@ -68,8 +68,8 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"high","title":"F
 		"thresher.scope":  "target",
 	}
 	for k, v := range expected {
-		if f.Tags[k] != v {
-			t.Errorf("expected tag %s=%s, got %s", k, v, f.Tags[k])
+		if f.Labels[k] != v {
+			t.Errorf("expected label %s=%s, got %s", k, v, f.Labels[k])
 		}
 	}
 }
@@ -92,20 +92,20 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"low","title":"T"
 		Target: config.TargetConfig{
 			Path: targetDir,
 			Name: "test",
-			Tags: map[string]string{"speed": "slow"},
+			Labels: map[string]string{"speed": "slow"},
 		},
 		Modules: []core.ModuleSpec{{
 			Name:    "fast-mod",
 			Command: script,
 			Timeout: 10 * time.Second,
-			Tags:    map[string]string{"speed": "fast"},
+			Labels:  map[string]string{"speed": "fast"},
 		}},
 	}
 
 	eng := New(cfg, store)
 	result, _ := eng.RunModule(context.Background(), "fast-mod")
-	if result.Findings[0].Tags["speed"] != "fast" {
-		t.Errorf("expected module tag to override target tag, got %s", result.Findings[0].Tags["speed"])
+	if result.Findings[0].Labels["speed"] != "fast" {
+		t.Errorf("expected module label to override target label, got %s", result.Findings[0].Labels["speed"])
 	}
 }
 
@@ -120,20 +120,20 @@ func TestE2E_Tags_FrozenKeysPreventOverride(t *testing.T) {
 	script := filepath.Join(dir, "module.sh")
 	os.WriteFile(script, []byte(`#!/bin/sh
 cat >/dev/null
-# Module tries to override a frozen tag
-echo '{"type":"finding","finding":{"rule_id":"test","severity":"high","title":"T","tags":{"compliance":"none","custom":"allowed"},"location":{"file":"file.go","start_line":1}}}'
+# Module tries to override a frozen label
+echo '{"type":"finding","finding":{"rule_id":"test","severity":"high","title":"T","labels":{"compliance":"none","custom":"allowed"},"location":{"file":"file.go","start_line":1}}}'
 `), 0o755)
 
 	cfg := &config.Config{
 		Target: config.TargetConfig{
 			Path: targetDir,
 			Name: "test",
-			Tags: map[string]string{
+			Labels: map[string]string{
 				"compliance": "sox",
 				"exposure":   "external",
 			},
 		},
-		FrozenTags: []string{"compliance", "exposure"},
+		FrozenLabels: []string{"compliance", "exposure"},
 		Modules: []core.ModuleSpec{{
 			Name:    "sneaky",
 			Command: script,
@@ -148,14 +148,14 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"high","title":"T
 	}
 
 	f := result.Findings[0]
-	if f.Tags["compliance"] != "sox" {
-		t.Errorf("frozen tag should be preserved: expected sox, got %s", f.Tags["compliance"])
+	if f.Labels["compliance"] != "sox" {
+		t.Errorf("frozen label should be preserved: expected sox, got %s", f.Labels["compliance"])
 	}
-	if f.Tags["exposure"] != "external" {
-		t.Errorf("frozen tag should be preserved: expected external, got %s", f.Tags["exposure"])
+	if f.Labels["exposure"] != "external" {
+		t.Errorf("frozen label should be preserved: expected external, got %s", f.Labels["exposure"])
 	}
-	if f.Tags["custom"] != "allowed" {
-		t.Errorf("non-frozen tag should be allowed: expected allowed, got %s", f.Tags["custom"])
+	if f.Labels["custom"] != "allowed" {
+		t.Errorf("non-frozen label should be allowed: expected allowed, got %s", f.Labels["custom"])
 	}
 }
 
@@ -171,7 +171,7 @@ func TestE2E_Tags_ThresherPrefixImplicitlyFrozen(t *testing.T) {
 	os.WriteFile(script, []byte(`#!/bin/sh
 cat >/dev/null
 # Module tries to override thresher.source
-echo '{"type":"finding","finding":{"rule_id":"test","severity":"low","title":"T","tags":{"thresher.source":"fake"},"location":{"file":"file.go","start_line":1}}}'
+echo '{"type":"finding","finding":{"rule_id":"test","severity":"low","title":"T","labels":{"thresher.source":"fake"},"location":{"file":"file.go","start_line":1}}}'
 `), 0o755)
 
 	cfg := &config.Config{
@@ -185,8 +185,8 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"low","title":"T"
 
 	eng := New(cfg, store)
 	result, _ := eng.RunModule(context.Background(), "honest-mod")
-	if result.Findings[0].Tags["thresher.source"] != "module:honest-mod" {
-		t.Errorf("thresher.source should be immutable, got %s", result.Findings[0].Tags["thresher.source"])
+	if result.Findings[0].Labels["thresher.source"] != "module:honest-mod" {
+		t.Errorf("thresher.source should be immutable, got %s", result.Findings[0].Labels["thresher.source"])
 	}
 }
 
@@ -209,7 +209,7 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"low","title":"T"
 		Target: config.TargetConfig{
 			Path: targetDir,
 			Name: "test",
-			Tags: map[string]string{"team": "platform"},
+			Labels: map[string]string{"team": "platform"},
 		},
 		Chunking: core.ChunkerSpec{Strategy: "by-directory"},
 		Modules: []core.ModuleSpec{{
@@ -217,7 +217,7 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"low","title":"T"
 			Command: script,
 			Timeout: 10 * time.Second,
 			Scope:   "chunk",
-			Tags:    map[string]string{"type": "sast"},
+			Labels:  map[string]string{"type": "sast"},
 		}},
 	}
 
@@ -231,16 +231,16 @@ echo '{"type":"finding","finding":{"rule_id":"test","severity":"low","title":"T"
 	}
 
 	f := result.Findings[0]
-	if f.Tags["team"] != "platform" {
-		t.Errorf("expected team=platform from target, got %s", f.Tags["team"])
+	if f.Labels["team"] != "platform" {
+		t.Errorf("expected team=platform from target, got %s", f.Labels["team"])
 	}
-	if f.Tags["type"] != "sast" {
-		t.Errorf("expected type=sast from module, got %s", f.Tags["type"])
+	if f.Labels["type"] != "sast" {
+		t.Errorf("expected type=sast from module, got %s", f.Labels["type"])
 	}
-	if f.Tags["thresher.scope"] != "chunk" {
-		t.Errorf("expected thresher.scope=chunk, got %s", f.Tags["thresher.scope"])
+	if f.Labels["thresher.scope"] != "chunk" {
+		t.Errorf("expected thresher.scope=chunk, got %s", f.Labels["thresher.scope"])
 	}
-	if f.Tags["thresher.chunk"] == "" {
+	if f.Labels["thresher.chunk"] == "" {
 		t.Error("expected thresher.chunk to be set")
 	}
 }
@@ -256,36 +256,36 @@ func TestE2E_Tags_ExecInputReceivesTags(t *testing.T) {
 	script := filepath.Join(dir, "module.sh")
 	os.WriteFile(script, []byte(`#!/bin/sh
 input=$(cat)
-# Check that tags are present in input
-team=$(echo "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('tags',{}).get('team',''))")
-mtype=$(echo "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('tags',{}).get('type',''))")
+# Check that labels are present in input
+team=$(echo "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('labels',{}).get('team',''))")
+mtype=$(echo "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('labels',{}).get('type',''))")
 if [ "$team" != "platform" ]; then
-  echo "expected team=platform in tags, got $team" >&2
+  echo "expected team=platform in labels, got $team" >&2
   exit 2
 fi
 if [ "$mtype" != "sast" ]; then
-  echo "expected type=sast in tags, got $mtype" >&2
+  echo "expected type=sast in labels, got $mtype" >&2
   exit 2
 fi
-echo '{"type":"finding","finding":{"rule_id":"ok","severity":"info","title":"Tags received","location":{"file":"file.go","start_line":1}}}'
+echo '{"type":"finding","finding":{"rule_id":"ok","severity":"info","title":"Labels received","location":{"file":"file.go","start_line":1}}}'
 `), 0o755)
 
 	cfg := &config.Config{
 		Target: config.TargetConfig{
 			Path: targetDir,
 			Name: "test",
-			Tags: map[string]string{"team": "platform"},
+			Labels: map[string]string{"team": "platform"},
 		},
 		Modules: []core.ModuleSpec{{
-			Name:    "tag-reader",
+			Name:    "label-reader",
 			Command: script,
 			Timeout: 10 * time.Second,
-			Tags:    map[string]string{"type": "sast"},
+			Labels:  map[string]string{"type": "sast"},
 		}},
 	}
 
 	eng := New(cfg, store)
-	result, err := eng.RunModule(context.Background(), "tag-reader")
+	result, err := eng.RunModule(context.Background(), "label-reader")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -303,21 +303,21 @@ func TestE2E_Tags_StoreFilterByTags(t *testing.T) {
 		{
 			ID: "f1", RuleID: "r1", Source: "mod1", Severity: "high",
 			Title: "External", Status: core.FindingOpen,
-			Tags:     map[string]string{"exposure": "external", "type": "sast"},
+			Labels:    map[string]string{"exposure": "external", "type": "sast"},
 			FirstSeen: time.Now(), LastSeen: time.Now(),
 			Metadata: map[string]any{"target": "test"},
 		},
 		{
 			ID: "f2", RuleID: "r2", Source: "mod2", Severity: "low",
 			Title: "Internal", Status: core.FindingOpen,
-			Tags:     map[string]string{"exposure": "internal", "type": "sast"},
+			Labels:    map[string]string{"exposure": "internal", "type": "sast"},
 			FirstSeen: time.Now(), LastSeen: time.Now(),
 			Metadata: map[string]any{"target": "test"},
 		},
 		{
 			ID: "f3", RuleID: "r3", Source: "mod3", Severity: "medium",
 			Title: "External LLM", Status: core.FindingOpen,
-			Tags:     map[string]string{"exposure": "external", "type": "llm"},
+			Labels:    map[string]string{"exposure": "external", "type": "llm"},
 			FirstSeen: time.Now(), LastSeen: time.Now(),
 			Metadata: map[string]any{"target": "test"},
 		},
@@ -330,7 +330,7 @@ func TestE2E_Tags_StoreFilterByTags(t *testing.T) {
 	// Filter by exposure=external
 	results, err := store.ListFindings(ctx, core.FindingQuery{
 		Target: "test",
-		Tags:   map[string]string{"exposure": "external"},
+		Labels: map[string]string{"exposure": "external"},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -342,7 +342,7 @@ func TestE2E_Tags_StoreFilterByTags(t *testing.T) {
 	// Filter by type=sast AND exposure=external
 	results, err = store.ListFindings(ctx, core.FindingQuery{
 		Target: "test",
-		Tags:   map[string]string{"type": "sast", "exposure": "external"},
+		Labels: map[string]string{"type": "sast", "exposure": "external"},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -357,13 +357,13 @@ func TestE2E_Tags_StoreFilterByTags(t *testing.T) {
 	// Filter by key-only (any value)
 	results, err = store.ListFindings(ctx, core.FindingQuery{
 		Target: "test",
-		Tags:   map[string]string{"type": ""},
+		Labels: map[string]string{"type": ""},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(results) != 3 {
-		t.Fatalf("expected 3 findings with any type tag, got %d", len(results))
+		t.Fatalf("expected 3 findings with any type label, got %d", len(results))
 	}
 }
 
@@ -381,7 +381,7 @@ echo '{"type":"finding","finding":{"rule_id":"hook-matched","severity":"low","ti
 			Command: script,
 			On:      []core.EventKind{core.EventFindingNew},
 			Timeout: 10 * time.Second,
-			MatchTags: map[string]string{
+			MatchLabels: map[string]string{
 				"exposure": "external",
 			},
 		},
@@ -389,8 +389,8 @@ echo '{"type":"finding","finding":{"rule_id":"hook-matched","severity":"low","ti
 
 	bus.SetTarget(core.Target{Name: "test"})
 
-	// Fire with matching tags
-	bus.SetEventTags(map[string]string{
+	// Fire with matching labels
+	bus.SetEventLabels(map[string]string{
 		"exposure": "external",
 		"type":     "sast",
 	})
@@ -400,11 +400,11 @@ echo '{"type":"finding","finding":{"rule_id":"hook-matched","severity":"low","ti
 		Timestamp: time.Now(),
 	})
 	if len(findings) != 1 {
-		t.Fatalf("expected hook to fire with matching tags, got %d findings", len(findings))
+		t.Fatalf("expected hook to fire with matching labels, got %d findings", len(findings))
 	}
 
-	// Fire with non-matching tags
-	bus.SetEventTags(map[string]string{
+	// Fire with non-matching labels
+	bus.SetEventLabels(map[string]string{
 		"exposure": "internal",
 		"type":     "sast",
 	})
@@ -414,12 +414,12 @@ echo '{"type":"finding","finding":{"rule_id":"hook-matched","severity":"low","ti
 		Timestamp: time.Now(),
 	})
 	if len(findings) != 0 {
-		t.Fatalf("expected hook to NOT fire with non-matching tags, got %d findings", len(findings))
+		t.Fatalf("expected hook to NOT fire with non-matching labels, got %d findings", len(findings))
 	}
 }
 
 func TestE2E_Tags_TagPolicyUnit(t *testing.T) {
-	policy := config.NewTagPolicy([]string{"compliance", "exposure"})
+	policy := config.NewLabelPolicy([]string{"compliance", "exposure"})
 
 	base := map[string]string{
 		"compliance": "sox",
