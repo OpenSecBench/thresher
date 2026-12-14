@@ -312,19 +312,20 @@ func shouldRechunk(unplaceable, allFiles []string) bool {
 		return false
 	}
 
-	// >20% of the codebase is unplaceable — the structure has changed significantly
-	if float64(len(unplaceable))/float64(len(allFiles)) > 0.20 {
+	// Need both a meaningful absolute count and a significant ratio.
+	// A handful of files in a new utility dir isn't a structural change.
+	if len(unplaceable) >= 10 && float64(len(unplaceable))/float64(len(allFiles)) > 0.20 {
 		return true
 	}
 
-	// Check if unplaceable files form a new top-level directory with 5+ files
+	// A new top-level directory with many files suggests a new subsystem
 	topDirCounts := make(map[string]int)
 	for _, f := range unplaceable {
 		parts := strings.SplitN(f, string(filepath.Separator), 2)
 		topDirCounts[parts[0]]++
 	}
 	for _, count := range topDirCounts {
-		if count >= 5 {
+		if count >= 10 {
 			return true
 		}
 	}
