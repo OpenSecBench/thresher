@@ -305,6 +305,9 @@ func (s *FSStore) ListFindings(_ context.Context, q core.FindingQuery) ([]core.F
 			if !matchLabels(f.Labels, q.Labels) {
 				continue
 			}
+			if !matchTags(f.Tags, q.Tags) {
+				continue
+			}
 			results = append(results, f)
 			if q.Limit > 0 && len(results) >= q.Limit {
 				return results, nil
@@ -539,6 +542,22 @@ func readJSON[T any](path string) (T, error) {
 		return v, err
 	}
 	return v, nil
+}
+
+func matchTags(actual, required []string) bool {
+	for _, r := range required {
+		found := false
+		for _, a := range actual {
+			if a == r {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func matchLabels(actual, required map[string]string) bool {
