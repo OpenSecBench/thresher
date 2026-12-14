@@ -7,18 +7,19 @@ type ProviderConfig struct {
 	Model     string `yaml:"model" json:"model"`
 	APIKeyEnv string `yaml:"api_key_env,omitempty" json:"api_key_env,omitempty"`
 	Endpoint  string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Region    string `yaml:"region,omitempty" json:"region,omitempty"`
 }
 
 func (c *ProviderConfig) Validate() error {
 	switch c.Type {
-	case "anthropic", "openai", "ollama":
+	case "anthropic", "openai", "ollama", "bedrock":
 	default:
-		return fmt.Errorf("unknown provider type: %q (must be anthropic, openai, or ollama)", c.Type)
+		return fmt.Errorf("unknown provider type: %q (must be anthropic, openai, ollama, or bedrock)", c.Type)
 	}
 	if c.Model == "" {
 		return fmt.Errorf("provider model is required")
 	}
-	if c.Type != "ollama" && c.APIKeyEnv == "" {
+	if (c.Type == "anthropic" || c.Type == "openai") && c.APIKeyEnv == "" {
 		return fmt.Errorf("api_key_env is required for %s providers", c.Type)
 	}
 	return nil

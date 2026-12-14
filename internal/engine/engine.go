@@ -15,16 +15,17 @@ import (
 )
 
 type Engine struct {
-	Config     *config.Config
-	Store      core.Store
-	Registry   core.Registry
-	Runner     *Runner
-	Chunker    *Chunker
-	HookBus    *hook.Bus
-	Logger     *slog.Logger
-	RunContext *core.RunContext
-	Force      bool
-	DryRun     bool
+	Config      *config.Config
+	Store       core.Store
+	Registry    core.Registry
+	Runner      *Runner
+	LLMRunner   *LLMRunner
+	Chunker     *Chunker
+	HookBus     *hook.Bus
+	Logger      *slog.Logger
+	RunContext  *core.RunContext
+	Force       bool
+	DryRun      bool
 }
 
 func New(cfg *config.Config, store core.Store) *Engine {
@@ -73,11 +74,15 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 	}
 
 	if e.DryRun {
-		e.log().Info("dry-run, skipping execution", "module", moduleName, "command", spec.Command)
+		what := spec.Command
+		if spec.IsLLM() {
+			what = "llm:" + spec.Provider
+		}
+		e.log().Info("dry-run, skipping execution", "module", moduleName, "type", spec.Type, "command", what)
 		return &core.ModuleResult{
 			ModuleName: moduleName,
 			Status:     core.StatusSkipped,
-			Log:        "dry-run: would execute " + spec.Command,
+			Log:        "dry-run: would execute " + what,
 		}, nil
 	}
 
@@ -134,7 +139,13 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 				"module", moduleName,
 			)
 			opts.EffectiveTags = config.MergeTags(baseTags, ch.Tags)
-			result, err := e.Runner.Run(ctx, *spec, target, &ch, opts)
+			var result *core.ModuleResult
+			var err error
+			if spec.IsLLM() {
+				result, err = e.LLMRunner.Run(ctx, *spec, target, &ch, opts)
+			} else {
+				result, err = e.Runner.Run(ctx, *spec, target, &ch, opts)
+			}
 			if err != nil {
 				return nil, fmt.Errorf("run module %s on chunk %s: %w", moduleName, ch.Name, err)
 			}
@@ -144,7 +155,13 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 		}
 	} else {
 		opts.EffectiveTags = baseTags
-		result, err := e.Runner.Run(ctx, *spec, target, nil, opts)
+		var result *core.ModuleResult
+		var err error
+		if spec.IsLLM() {
+			result, err = e.LLMRunner.Run(ctx, *spec, target, nil, opts)
+		} else {
+			result, err = e.Runner.Run(ctx, *spec, target, nil, opts)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("run module %s: %w", moduleName, err)
 		}

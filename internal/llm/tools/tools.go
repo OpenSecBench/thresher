@@ -21,10 +21,10 @@ func registerBuiltin(name string, factory func(cfg ToolContext) Tool) {
 
 type ToolContext struct {
 	TargetPath string
-	Findings   []findingRef
+	Findings   []FindingRef
 }
 
-type findingRef struct {
+type FindingRef struct {
 	ID       string
 	Title    string
 	Severity string

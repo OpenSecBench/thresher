@@ -1,0 +1,459 @@
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/opensecbench/thresher/internal/config"
+	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/llm"
+	"github.com/opensecbench/thresher/internal/llm/tools"
+)
+
+type LLMRunner struct {
+	Store       core.Store
+	Registry    *llm.Registry
+	Logger      *slog.Logger
+	ConfigDir   string
+}
+
+func NewLLMRunner(store core.Store, registry *llm.Registry, configDir string) *LLMRunner {
+	return &LLMRunner{
+		Store:    store,
+		Registry: registry,
+		ConfigDir: configDir,
+	}
+}
+
+func (r *LLMRunner) log() *slog.Logger {
+	if r.Logger != nil {
+		return r.Logger
+	}
+	return slog.Default()
+}
+
+func (r *LLMRunner) Run(ctx context.Context, spec core.ModuleSpec, target core.Target, chunk *core.Chunk, opts *RunOpts) (*core.ModuleResult, error) {
+	provider, err := r.Registry.Get(spec.Provider)
+	if err != nil {
+		return nil, fmt.Errorf("get provider %q: %w", spec.Provider, err)
+	}
+
+	code, err := r.loadCode(target, chunk)
+	if err != nil {
+		return nil, fmt.Errorf("load code: %w", err)
+	}
+
+	var upstreamFindings []core.Finding
+	if opts != nil {
+		for _, art := range opts.InputArtifacts {
+			if r.Store != nil {
+				findings, _ := r.Store.ListFindings(ctx, core.FindingQuery{Source: art.Source})
+				upstreamFindings = append(upstreamFindings, findings...)
+			}
+		}
+	}
+
+	pctx := r.buildPromptContext(spec, target, chunk, code, upstreamFindings, opts)
+
+	promptCfg := &llm.PromptConfig{
+		System:     spec.Prompt.System,
+		SystemFile: spec.Prompt.SystemFile,
+		Focus:      spec.Prompt.Focus,
+	}
+	systemPrompt, err := llm.RenderSystemPrompt(promptCfg, r.ConfigDir, pctx)
+	if err != nil {
+		return nil, fmt.Errorf("render system prompt: %w", err)
+	}
+
+	systemPrompt += llm.BuildFocusSection(spec.Prompt.Focus)
+	systemPrompt += llm.BuildFindingsContext(pctx.Findings)
+
+	agentTools, err := r.buildTools(spec, target, upstreamFindings)
+	if err != nil {
+		return nil, fmt.Errorf("build tools: %w", err)
+	}
+
+	allTools := []llm.ToolDef{llm.ReportFindingsTool()}
+	for _, t := range agentTools {
+		allTools = append(allTools, t.Definition())
+	}
+
+	userMsg := "Analyze the following source code:\n\n" + code
+
+	start := time.Now()
+
+	var result *core.ModuleResult
+	if len(agentTools) > 0 {
+		result, err = r.runAgentMode(ctx, provider, spec, systemPrompt, userMsg, allTools, agentTools, target, chunk, opts)
+	} else {
+		result, err = r.runSimpleMode(ctx, provider, spec, systemPrompt, userMsg, allTools, target, chunk, opts)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	result.Duration = time.Since(start)
+	return result, nil
+}
+
+func (r *LLMRunner) runSimpleMode(ctx context.Context, provider llm.Provider, spec core.ModuleSpec, systemPrompt, userMsg string, toolDefs []llm.ToolDef, target core.Target, chunk *core.Chunk, opts *RunOpts) (*core.ModuleResult, error) {
+	r.log().Info("llm simple mode", "module", spec.Name, "provider", spec.Provider)
+
+	timeoutCtx, cancel := context.WithTimeout(ctx, spec.Timeout)
+	defer cancel()
+
+	req := &llm.ChatRequest{
+		System:   systemPrompt,
+		Messages: []llm.Message{llm.NewTextMessage(llm.RoleUser, userMsg)},
+		Tools:    toolDefs,
+	}
+
+	resp, err := provider.Chat(timeoutCtx, req)
+	if err != nil {
+		return &core.ModuleResult{
+			ModuleName: spec.Name,
+			Status:     core.StatusError,
+			Error:      fmt.Sprintf("llm chat: %v", err),
+			Usage:      tokenUsageToUsage(resp, spec.Provider),
+		}, nil
+	}
+
+	result := &core.ModuleResult{
+		ModuleName: spec.Name,
+		Status:     core.StatusSuccess,
+		Usage:      tokenUsageToUsage(resp, spec.Provider),
+	}
+
+	findings := r.extractFindings(resp)
+	r.applyFindingMetadata(findings, spec, target, chunk, opts)
+	result.Findings = findings
+
+	return result, nil
+}
+
+func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spec core.ModuleSpec, systemPrompt, userMsg string, toolDefs []llm.ToolDef, agentTools []tools.Tool, target core.Target, chunk *core.Chunk, opts *RunOpts) (*core.ModuleResult, error) {
+	maxTurns := 10
+	if spec.Agent != nil && spec.Agent.MaxTurns > 0 {
+		maxTurns = spec.Agent.MaxTurns
+	}
+
+	r.log().Info("llm agent mode", "module", spec.Name, "provider", spec.Provider, "max_turns", maxTurns)
+
+	timeoutCtx, cancel := context.WithTimeout(ctx, spec.Timeout)
+	defer cancel()
+
+	toolMap := make(map[string]tools.Tool)
+	for _, t := range agentTools {
+		toolMap[t.Definition().Name] = t
+	}
+
+	messages := []llm.Message{llm.NewTextMessage(llm.RoleUser, userMsg)}
+	var allFindings []core.Finding
+	var totalUsage llm.TokenUsage
+
+	for turn := 0; turn < maxTurns; turn++ {
+		if spec.Budget != nil {
+			totalTokens := totalUsage.InputTokens + totalUsage.OutputTokens
+			if spec.Budget.MaxTokens > 0 && totalTokens >= spec.Budget.MaxTokens {
+				r.log().Info("agent budget exceeded (tokens)", "module", spec.Name, "tokens", totalTokens)
+				break
+			}
+		}
+
+		req := &llm.ChatRequest{
+			System:   systemPrompt,
+			Messages: messages,
+			Tools:    toolDefs,
+		}
+
+		resp, err := provider.Chat(timeoutCtx, req)
+		if err != nil {
+			return &core.ModuleResult{
+				ModuleName: spec.Name,
+				Status:     core.StatusError,
+				Error:      fmt.Sprintf("llm chat turn %d: %v", turn, err),
+				Usage:      aggregateUsage(totalUsage, spec.Provider),
+				Findings:   allFindings,
+			}, nil
+		}
+
+		totalUsage.InputTokens += resp.Usage.InputTokens
+		totalUsage.OutputTokens += resp.Usage.OutputTokens
+		totalUsage.CacheReadTokens += resp.Usage.CacheReadTokens
+		totalUsage.CacheCreateTokens += resp.Usage.CacheCreateTokens
+
+		messages = append(messages, llm.Message{
+			Role:    llm.RoleAssistant,
+			Content: resp.Content,
+		})
+
+		toolCalls := resp.ToolCalls()
+		if len(toolCalls) == 0 || resp.StopReason == llm.StopEndTurn {
+			break
+		}
+
+		var toolResults []llm.ToolResult
+		for _, call := range toolCalls {
+			if call.Name == "report_findings" {
+				findings := r.extractFindingsFromInput(call.Input)
+				r.applyFindingMetadata(findings, spec, target, chunk, opts)
+				allFindings = append(allFindings, findings...)
+				toolResults = append(toolResults, llm.ToolResult{
+					ToolCallID: call.ID,
+					Content:    fmt.Sprintf("Recorded %d findings.", len(findings)),
+				})
+				continue
+			}
+
+			tool, ok := toolMap[call.Name]
+			if !ok {
+				toolResults = append(toolResults, llm.ToolResult{
+					ToolCallID: call.ID,
+					Content:    fmt.Sprintf("Unknown tool: %s", call.Name),
+					IsError:    true,
+				})
+				continue
+			}
+
+			r.log().Debug("executing tool", "tool", call.Name, "module", spec.Name, "turn", turn)
+			output, err := tool.Execute(timeoutCtx, call.Input)
+			if err != nil {
+				toolResults = append(toolResults, llm.ToolResult{
+					ToolCallID: call.ID,
+					Content:    fmt.Sprintf("Tool error: %v", err),
+					IsError:    true,
+				})
+				continue
+			}
+			toolResults = append(toolResults, llm.ToolResult{
+				ToolCallID: call.ID,
+				Content:    output,
+			})
+		}
+
+		messages = append(messages, llm.NewToolResultMessage(toolResults))
+	}
+
+	result := &core.ModuleResult{
+		ModuleName: spec.Name,
+		Status:     core.StatusSuccess,
+		Usage:      aggregateUsage(totalUsage, spec.Provider),
+		Findings:   allFindings,
+	}
+
+	return result, nil
+}
+
+func (r *LLMRunner) loadCode(target core.Target, chunk *core.Chunk) (string, error) {
+	files := make(map[string][]byte)
+
+	if chunk != nil && len(chunk.Files) > 0 {
+		for _, f := range chunk.Files {
+			absPath := filepath.Join(target.Path, f)
+			data, err := os.ReadFile(absPath)
+			if err != nil {
+				continue
+			}
+			files[f] = data
+		}
+	} else {
+		err := filepath.Walk(target.Path, func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
+				return nil
+			}
+			if info.Size() > 100*1024 {
+				return nil
+			}
+			relPath, _ := filepath.Rel(target.Path, path)
+			if strings.HasPrefix(relPath, ".") || strings.HasPrefix(relPath, "vendor/") || strings.HasPrefix(relPath, "node_modules/") {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return nil
+			}
+			files[relPath] = data
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+
+	return llm.BuildCodeBlock(files), nil
+}
+
+func (r *LLMRunner) buildPromptContext(spec core.ModuleSpec, target core.Target, chunk *core.Chunk, code string, upstreamFindings []core.Finding, opts *RunOpts) *llm.PromptContext {
+	pctx := &llm.PromptContext{
+		Target: llm.TargetInfo{
+			Name: target.Name,
+			Path: target.Path,
+			Ref:  target.Ref,
+		},
+		Code:     code,
+		Findings: llm.FormatUpstreamFindings(upstreamFindings),
+		Tags:     make(map[string]string),
+		Config:   spec.Config,
+		Focus:    spec.Prompt.Focus,
+	}
+
+	if chunk != nil {
+		pctx.Chunk = &llm.ChunkInfo{
+			Name:  chunk.Name,
+			Files: chunk.Files,
+		}
+	}
+
+	if opts != nil {
+		pctx.Tags = opts.EffectiveTags
+		if opts.RunContext != nil {
+			pctx.RunContext = &llm.RunContextInfo{
+				Mode:    string(opts.RunContext.Mode),
+				Trigger: string(opts.RunContext.Trigger),
+				BaseRef: opts.RunContext.BaseRef,
+			}
+		}
+	}
+
+	return pctx
+}
+
+func (r *LLMRunner) buildTools(spec core.ModuleSpec, target core.Target, upstreamFindings []core.Finding) ([]tools.Tool, error) {
+	if spec.Tools == nil {
+		return nil, nil
+	}
+
+	tctx := tools.ToolContext{
+		TargetPath: target.Path,
+	}
+	for _, f := range upstreamFindings {
+		loc := ""
+		line := 0
+		if f.Location != nil {
+			loc = f.Location.File
+			line = f.Location.StartLine
+		}
+		tctx.Findings = append(tctx.Findings, tools.FindingRef{
+			ID:       f.ID,
+			Title:    f.Title,
+			Severity: string(f.Severity),
+			Source:   f.Source,
+			File:     loc,
+			Line:     line,
+		})
+	}
+
+	var result []tools.Tool
+	for _, name := range spec.Tools.Builtins {
+		t, err := tools.NewBuiltin(name, tctx)
+		if err != nil {
+			return nil, fmt.Errorf("builtin tool %q: %w", name, err)
+		}
+		result = append(result, t)
+	}
+
+	for _, custom := range spec.Tools.Custom {
+		t, err := tools.NewExecTool(llm.CustomToolDef{
+			Name:        custom.Name,
+			Command:     custom.Command,
+			Description: custom.Description,
+			Parameters:  custom.Parameters,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("custom tool %q: %w", custom.Name, err)
+		}
+		result = append(result, t)
+	}
+
+	return result, nil
+}
+
+func (r *LLMRunner) extractFindings(resp *llm.ChatResponse) []core.Finding {
+	if resp == nil {
+		return nil
+	}
+	var findings []core.Finding
+	for _, call := range resp.ToolCalls() {
+		if call.Name == "report_findings" {
+			f := r.extractFindingsFromInput(call.Input)
+			findings = append(findings, f...)
+		}
+	}
+	return findings
+}
+
+func (r *LLMRunner) extractFindingsFromInput(input json.RawMessage) []core.Finding {
+	findings, err := llm.ExtractFindings(input)
+	if err != nil {
+		r.log().Warn("failed to extract findings from tool call", "error", err)
+		return nil
+	}
+	return findings
+}
+
+func (r *LLMRunner) applyFindingMetadata(findings []core.Finding, spec core.ModuleSpec, target core.Target, chunk *core.Chunk, opts *RunOpts) {
+	now := time.Now()
+	for i := range findings {
+		findings[i].Source = core.FormatSource(core.SourceModule, spec.Name)
+		findings[i].Status = core.FindingOpen
+		findings[i].FirstSeen = now
+		findings[i].LastSeen = now
+		findings[i].ID = llmFindingID(findings[i], target.Name)
+
+		if findings[i].Metadata == nil {
+			findings[i].Metadata = map[string]any{}
+		}
+		findings[i].Metadata["target"] = target.Name
+		if chunk != nil {
+			findings[i].Metadata["chunk"] = chunk.Name
+		}
+
+		if opts != nil && opts.TagPolicy != nil {
+			baseTags := config.MergeTags(opts.EffectiveTags, map[string]string{
+				"thresher.source": core.FormatSource(core.SourceModule, spec.Name),
+				"thresher.scope":  spec.Scope,
+			})
+			findings[i].Tags = opts.TagPolicy.Merge(baseTags, findings[i].Tags)
+		}
+	}
+}
+
+func tokenUsageToUsage(resp *llm.ChatResponse, providerName string) core.Usage {
+	if resp == nil {
+		return core.Usage{}
+	}
+	return core.Usage{
+		InputTokens:  resp.Usage.InputTokens,
+		OutputTokens: resp.Usage.OutputTokens,
+		TotalTokens:  resp.Usage.InputTokens + resp.Usage.OutputTokens,
+		Model:        providerName,
+	}
+}
+
+func aggregateUsage(usage llm.TokenUsage, providerName string) core.Usage {
+	return core.Usage{
+		InputTokens:  usage.InputTokens,
+		OutputTokens: usage.OutputTokens,
+		TotalTokens:  usage.InputTokens + usage.OutputTokens,
+		Model:        providerName,
+	}
+}
+
+func llmFindingID(f core.Finding, targetName string) string {
+	file := ""
+	startLine := 0
+	if f.Location != nil {
+		file = f.Location.File
+		startLine = f.Location.StartLine
+	}
+	raw := fmt.Sprintf("%s:%s:%d:%s", f.RuleID, file, startLine, targetName)
+	h := sha256.Sum256([]byte(raw))
+	return fmt.Sprintf("%x", h[:16])
+}

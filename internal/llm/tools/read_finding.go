@@ -10,11 +10,11 @@ import (
 )
 
 type readFindingTool struct {
-	findings map[string]findingRef
+	findings map[string]FindingRef
 }
 
 func newReadFinding(tctx ToolContext) Tool {
-	fm := make(map[string]findingRef, len(tctx.Findings))
+	fm := make(map[string]FindingRef, len(tctx.Findings))
 	for _, f := range tctx.Findings {
 		fm[f.ID] = f
 	}

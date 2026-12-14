@@ -16,12 +16,21 @@ type Config struct {
 	Store      StoreConfig           `yaml:"store,omitempty"`
 	Chunking   core.ChunkerSpec      `yaml:"chunking,omitempty"`
 	Cache      CacheConfig           `yaml:"cache,omitempty"`
+	Providers  map[string]ProviderSpec `yaml:"providers,omitempty"`
 	Modules    []core.ModuleSpec     `yaml:"modules"`
 	Pipelines  []PipelineSpec        `yaml:"pipelines,omitempty"`
 	Hooks      []core.HookSpec       `yaml:"hooks,omitempty"`
 	Defaults   DefaultsConfig        `yaml:"defaults,omitempty"`
 	FrozenTags []string              `yaml:"frozen_tags,omitempty"`
 	RunCtx     RunContextConfig      `yaml:"run_context,omitempty"`
+}
+
+type ProviderSpec struct {
+	Type      string `yaml:"type" json:"type"`
+	Model     string `yaml:"model" json:"model"`
+	APIKeyEnv string `yaml:"api_key_env,omitempty" json:"api_key_env,omitempty"`
+	Endpoint  string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Region    string `yaml:"region,omitempty" json:"region,omitempty"`
 }
 
 type TargetConfig struct {
@@ -177,13 +186,68 @@ func (c *Config) applyDefaults(configDir string) {
 }
 
 func (c *Config) Validate() error {
+	for name, p := range c.Providers {
+		switch p.Type {
+		case "anthropic", "openai", "ollama", "bedrock":
+		case "":
+			return fmt.Errorf("provider %q: type is required", name)
+		default:
+			return fmt.Errorf("provider %q: unknown type %q (must be anthropic, openai, ollama, or bedrock)", name, p.Type)
+		}
+		if p.Model == "" {
+			return fmt.Errorf("provider %q: model is required", name)
+		}
+		if p.Type == "anthropic" || p.Type == "openai" {
+			if p.APIKeyEnv == "" {
+				return fmt.Errorf("provider %q: api_key_env is required for %s providers", name, p.Type)
+			}
+		}
+	}
+
 	names := make(map[string]bool)
 	for _, m := range c.Modules {
 		if m.Name == "" {
 			return fmt.Errorf("module name is required")
 		}
-		if m.Command == "" {
-			return fmt.Errorf("module %q: command is required", m.Name)
+		if m.IsLLM() {
+			if m.Command != "" {
+				return fmt.Errorf("module %q: type 'llm' modules must not have a command", m.Name)
+			}
+			if m.Provider == "" {
+				return fmt.Errorf("module %q: provider is required for type 'llm' modules", m.Name)
+			}
+			if _, ok := c.Providers[m.Provider]; !ok {
+				return fmt.Errorf("module %q: references unknown provider %q", m.Name, m.Provider)
+			}
+			if m.Prompt == nil {
+				return fmt.Errorf("module %q: prompt is required for type 'llm' modules", m.Name)
+			}
+			if m.Prompt.System == "" && m.Prompt.SystemFile == "" {
+				return fmt.Errorf("module %q: prompt must have system or system_file", m.Name)
+			}
+			if m.Prompt.System != "" && m.Prompt.SystemFile != "" {
+				return fmt.Errorf("module %q: prompt system and system_file are mutually exclusive", m.Name)
+			}
+			if m.Agent != nil {
+				switch m.Agent.ContextManagement {
+				case "", "truncate", "summarize":
+				default:
+					return fmt.Errorf("module %q: agent context_management must be truncate or summarize", m.Name)
+				}
+			}
+		} else {
+			if m.Command == "" {
+				return fmt.Errorf("module %q: command is required", m.Name)
+			}
+			if m.Prompt != nil {
+				return fmt.Errorf("module %q: prompt is only valid for type 'llm' modules", m.Name)
+			}
+			if m.Tools != nil {
+				return fmt.Errorf("module %q: tools is only valid for type 'llm' modules", m.Name)
+			}
+			if m.Agent != nil {
+				return fmt.Errorf("module %q: agent is only valid for type 'llm' modules", m.Name)
+			}
 		}
 		if names[m.Name] {
 			return fmt.Errorf("duplicate module name: %q", m.Name)
