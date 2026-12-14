@@ -1,0 +1,108 @@
+package llm
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/opensecbench/thresher/internal/core"
+)
+
+var ReportFindingsSchema = json.RawMessage(`{
+	"type": "object",
+	"properties": {
+		"findings": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"rule_id": {
+						"type": "string",
+						"description": "Category identifier like sql-injection, auth-bypass, xss"
+					},
+					"severity": {
+						"type": "string",
+						"enum": ["critical", "high", "medium", "low"],
+						"description": "Severity of the finding"
+					},
+					"title": {
+						"type": "string",
+						"description": "One-line finding title"
+					},
+					"file": {
+						"type": "string",
+						"description": "Relative file path where the issue was found"
+					},
+					"start_line": {
+						"type": "integer",
+						"description": "Starting line number"
+					},
+					"end_line": {
+						"type": "integer",
+						"description": "Ending line number"
+					},
+					"description": {
+						"type": "string",
+						"description": "Detailed explanation including attack vector and suggested fix"
+					},
+					"confidence": {
+						"type": "string",
+						"enum": ["high", "medium", "low"],
+						"description": "Your confidence this is a real issue"
+					}
+				},
+				"required": ["rule_id", "severity", "title", "file", "start_line", "description", "confidence"]
+			}
+		}
+	},
+	"required": ["findings"]
+}`)
+
+func ReportFindingsTool() ToolDef {
+	return ToolDef{
+		Name:        "report_findings",
+		Description: "Report security findings from your analysis. Call this tool with all findings you have identified.",
+		InputSchema: ReportFindingsSchema,
+	}
+}
+
+type ReportFindingsInput struct {
+	Findings []SchemaFinding `json:"findings"`
+}
+
+type SchemaFinding struct {
+	RuleID      string `json:"rule_id"`
+	Severity    string `json:"severity"`
+	Title       string `json:"title"`
+	File        string `json:"file"`
+	StartLine   int    `json:"start_line"`
+	EndLine     int    `json:"end_line,omitempty"`
+	Description string `json:"description"`
+	Confidence  string `json:"confidence"`
+}
+
+func ExtractFindings(toolInput json.RawMessage) ([]core.Finding, error) {
+	var input ReportFindingsInput
+	if err := json.Unmarshal(toolInput, &input); err != nil {
+		return nil, fmt.Errorf("parse report_findings input: %w", err)
+	}
+
+	findings := make([]core.Finding, 0, len(input.Findings))
+	for _, sf := range input.Findings {
+		f := core.Finding{
+			RuleID:   sf.RuleID,
+			Severity: core.Severity(sf.Severity),
+			Title:    sf.Title,
+			Location: &core.Location{
+				File:      sf.File,
+				StartLine: sf.StartLine,
+				EndLine:   sf.EndLine,
+			},
+			Description: sf.Description,
+			Metadata: map[string]any{
+				"confidence": sf.Confidence,
+			},
+		}
+		findings = append(findings, f)
+	}
+	return findings, nil
+}
