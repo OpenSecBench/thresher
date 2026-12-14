@@ -10,7 +10,13 @@ import (
 	"github.com/opensecbench/thresher/internal/engine"
 	"github.com/opensecbench/thresher/internal/git"
 	"github.com/opensecbench/thresher/internal/hook"
+	"github.com/opensecbench/thresher/internal/llm"
 	"github.com/opensecbench/thresher/internal/store/fs"
+
+	_ "github.com/opensecbench/thresher/internal/llm/anthropic"
+	_ "github.com/opensecbench/thresher/internal/llm/bedrock"
+	_ "github.com/opensecbench/thresher/internal/llm/ollama"
+	_ "github.com/opensecbench/thresher/internal/llm/openai"
 )
 
 func loadConfig() (*config.Config, error) {
@@ -78,5 +84,30 @@ func newEngine(cfg *config.Config) *engine.Engine {
 	if len(cfg.Hooks) > 0 {
 		eng.HookBus = hook.NewBus(cfg.Hooks, slog.Default())
 	}
+
+	if len(cfg.Providers) > 0 {
+		registry := llm.NewRegistry()
+		providerConfigs := make(map[string]llm.ProviderConfig, len(cfg.Providers))
+		for name, p := range cfg.Providers {
+			providerConfigs[name] = llm.ProviderConfig{
+				Type:      p.Type,
+				Model:     p.Model,
+				APIKeyEnv: p.APIKeyEnv,
+				Endpoint:  p.Endpoint,
+				Region:    p.Region,
+			}
+		}
+		if err := registry.LoadConfigs(providerConfigs); err != nil {
+			slog.Error("failed to load provider configs", "error", err)
+		} else {
+			configDir := cfg.Dir
+			if configDir == "" {
+				configDir = "."
+			}
+			eng.LLMRunner = engine.NewLLMRunner(store, registry, configDir)
+			eng.LLMRunner.Logger = slog.Default()
+		}
+	}
+
 	return eng
 }

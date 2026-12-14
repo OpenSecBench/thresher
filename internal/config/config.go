@@ -23,6 +23,8 @@ type Config struct {
 	Defaults   DefaultsConfig        `yaml:"defaults,omitempty"`
 	FrozenTags []string              `yaml:"frozen_tags,omitempty"`
 	RunCtx     RunContextConfig      `yaml:"run_context,omitempty"`
+
+	Dir string `yaml:"-" json:"-"`
 }
 
 type ProviderSpec struct {
@@ -97,7 +99,8 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
-	cfg.applyDefaults(filepath.Dir(path))
+	cfg.Dir = filepath.Dir(path)
+	cfg.applyDefaults(cfg.Dir)
 	return cfg, nil
 }
 
