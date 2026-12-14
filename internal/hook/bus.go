@@ -11,6 +11,7 @@ import (
 type Bus struct {
 	hooks       []core.HookSpec
 	sensitivity map[string]bool
+	target      core.Target
 	logger      *slog.Logger
 	mu          sync.Mutex
 	results     []Result
@@ -22,6 +23,12 @@ func NewBus(hooks []core.HookSpec, logger *slog.Logger) *Bus {
 		sensitivity: make(map[string]bool),
 		logger:      logger,
 	}
+}
+
+func (b *Bus) SetTarget(target core.Target) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.target = target
 }
 
 func (b *Bus) SetSensitivity(module string, sensitive bool) {
@@ -36,7 +43,9 @@ func (b *Bus) IsSensitive(module string) bool {
 	return b.sensitivity[module]
 }
 
-func (b *Bus) Fire(ctx context.Context, event core.Event) {
+func (b *Bus) Fire(ctx context.Context, event core.Event) []core.Finding {
+	var allFindings []core.Finding
+
 	for _, h := range b.hooks {
 		if !matchesEvent(h, event.Kind) {
 			continue
@@ -47,20 +56,29 @@ func (b *Bus) Fire(ctx context.Context, event core.Event) {
 		for k, v := range b.sensitivity {
 			sens[k] = v
 		}
+		target := b.target
 		b.mu.Unlock()
 
-		result, err := Run(ctx, h, event, sens)
+		result, err := Run(ctx, h, event, target, sens)
 		if err != nil {
-			b.logger.Error("hook execution error", "hook", h.Name, "error", err)
+			if b.logger != nil {
+				b.logger.Error("hook execution error", "hook", h.Name, "error", err)
+			}
 		}
 		if !result.Success && result.Error != "" {
-			b.logger.Warn("hook failed", "hook", result.Hook, "error", result.Error)
+			if b.logger != nil {
+				b.logger.Warn("hook failed", "hook", result.Hook, "error", result.Error)
+			}
 		}
+
+		allFindings = append(allFindings, result.Findings...)
 
 		b.mu.Lock()
 		b.results = append(b.results, result)
 		b.mu.Unlock()
 	}
+
+	return allFindings
 }
 
 func (b *Bus) Results() []Result {

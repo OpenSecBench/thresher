@@ -27,7 +27,8 @@ var defaultIgnores = map[string]bool{
 }
 
 type Chunker struct {
-	Spec core.ChunkerSpec
+	Spec      core.ChunkerSpec
+	LastUsage core.Usage
 }
 
 func NewChunker(spec core.ChunkerSpec) *Chunker {
@@ -125,8 +126,9 @@ func (c *Chunker) chunkByDirectory(target core.Target) ([]core.Chunk, error) {
 }
 
 func (c *Chunker) chunkExec(ctx context.Context, target core.Target) ([]core.Chunk, error) {
-	input := protocol.ChunkerInput{
+	input := protocol.ExecInput{
 		Version: "1",
+		Context: protocol.ContextChunker,
 		Target:  target,
 		Config:  c.Spec.Config,
 	}
@@ -153,36 +155,51 @@ func (c *Chunker) chunkExec(ctx context.Context, target core.Target) ([]core.Chu
 	}
 
 	var chunks []core.Chunk
-	parseErr := protocol.ParseNDJSON(&stdout, func(msg protocol.OutputMessage) error {
-		if msg.Type == protocol.MsgChunk && msg.Chunk != nil {
-			ch := *msg.Chunk
-			for _, rel := range ch.Files {
-				absClean, err := filepath.Abs(filepath.Join(target.Path, rel))
-				if err != nil {
-					return fmt.Errorf("resolve chunk file path %s: %w", rel, err)
+	var usage core.Usage
+	parseErr := protocol.ParseNDJSON(&stdout, protocol.FilteredHandler(protocol.ContextChunker, func(msg protocol.OutputMessage) error {
+		switch msg.Type {
+		case protocol.MsgChunk:
+			if msg.Chunk != nil {
+				ch := *msg.Chunk
+				for _, rel := range ch.Files {
+					absClean, err := filepath.Abs(filepath.Join(target.Path, rel))
+					if err != nil {
+						return fmt.Errorf("resolve chunk file path %s: %w", rel, err)
+					}
+					if !strings.HasPrefix(absClean, rootAbs+string(filepath.Separator)) && absClean != rootAbs {
+						return fmt.Errorf("chunk file path %q escapes target directory %s", rel, target.Path)
+					}
 				}
-				if !strings.HasPrefix(absClean, rootAbs+string(filepath.Separator)) && absClean != rootAbs {
-					return fmt.Errorf("chunk file path %q escapes target directory %s", rel, target.Path)
+				if ch.Hash == "" || ch.ByteSize == 0 {
+					hash, byteSize, err := hashFilesAbs(target.Path, ch.Files)
+					if err != nil {
+						return err
+					}
+					if ch.Hash == "" {
+						ch.Hash = hash
+					}
+					ch.ByteSize = byteSize
+				}
+				chunks = append(chunks, ch)
+			}
+		case protocol.MsgUsage:
+			if msg.Usage != nil {
+				usage.InputTokens += msg.Usage.InputTokens
+				usage.OutputTokens += msg.Usage.OutputTokens
+				usage.TotalTokens += msg.Usage.TotalTokens
+				usage.Cost += msg.Usage.Cost
+				if msg.Usage.Model != "" {
+					usage.Model = msg.Usage.Model
 				}
 			}
-			if ch.Hash == "" || ch.ByteSize == 0 {
-				hash, byteSize, err := hashFilesAbs(target.Path, ch.Files)
-				if err != nil {
-					return err
-				}
-				if ch.Hash == "" {
-					ch.Hash = hash
-				}
-				ch.ByteSize = byteSize
-			}
-			chunks = append(chunks, ch)
 		}
 		return nil
-	})
+	}))
 	if parseErr != nil {
 		return nil, fmt.Errorf("parse chunker output: %w", parseErr)
 	}
 
+	c.LastUsage = usage
 	return chunks, nil
 }
 

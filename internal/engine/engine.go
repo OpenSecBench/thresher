@@ -417,7 +417,15 @@ func mergeResult(combined, result *core.ModuleResult) {
 
 func (e *Engine) fireHook(ctx context.Context, event core.Event) {
 	if e.HookBus != nil {
-		e.HookBus.Fire(ctx, event)
+		target := e.Config.ResolveTarget()
+		e.HookBus.SetTarget(target)
+		hookFindings := e.HookBus.Fire(ctx, event)
+		for _, f := range hookFindings {
+			if f.ID == "" {
+				f.ID = findingID(f, target.Name)
+			}
+			e.Store.WriteFinding(ctx, f)
+		}
 	}
 }
 

@@ -22,7 +22,7 @@ func TestRunExecHook(t *testing.T) {
 		Timestamp: time.Now(),
 	}
 
-	result, err := Run(context.Background(), spec, event, nil)
+	result, err := Run(context.Background(), spec, event, core.Target{Name: "test"}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestRunExecHookFailure(t *testing.T) {
 		Target: "test",
 	}
 
-	result, err := Run(context.Background(), spec, event, nil)
+	result, err := Run(context.Background(), spec, event, core.Target{Name: "test"}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error (should be in result): %v", err)
 	}

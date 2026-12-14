@@ -1,16 +1,36 @@
-// Package protocol provides types for writing thresher modules in Go.
-// Module authors import this package to work with the module protocol.
+// Package protocol provides types for writing thresher executables in Go.
+// Module, chunker, and hook authors import this package to work with the unified exec protocol.
 package protocol
 
-type ModuleInput struct {
-	Version           string         `json:"version"`
-	Target            Target         `json:"target"`
-	Chunk             *Chunk         `json:"chunk,omitempty"`
-	Config            map[string]any `json:"config,omitempty"`
-	ArtifactsDir      string         `json:"artifacts_dir"`
-	PreviousArtifacts []Artifact     `json:"previous_artifacts,omitempty"`
-	InputArtifacts    []Artifact     `json:"input_artifacts,omitempty"`
-	Cache             *CacheInfo     `json:"cache,omitempty"`
+type ExecContext string
+
+const (
+	ContextModule  ExecContext = "module"
+	ContextChunker ExecContext = "chunker"
+	ContextHook    ExecContext = "hook"
+)
+
+type ExecInput struct {
+	Version string         `json:"version"`
+	Context ExecContext     `json:"context"`
+	Target  Target         `json:"target"`
+	Chunk   *Chunk         `json:"chunk,omitempty"`
+	Config  map[string]any `json:"config,omitempty"`
+	Event   *Event         `json:"event,omitempty"`
+
+	ArtifactsDir      string     `json:"artifacts_dir,omitempty"`
+	PreviousArtifacts []Artifact `json:"previous_artifacts,omitempty"`
+	InputArtifacts    []Artifact `json:"input_artifacts,omitempty"`
+	Cache             *CacheInfo `json:"cache,omitempty"`
+}
+
+type Event struct {
+	ID        string         `json:"id"`
+	Kind      string         `json:"kind"`
+	Target    string         `json:"target"`
+	Module    string         `json:"module,omitempty"`
+	Timestamp string         `json:"timestamp"`
+	Data      map[string]any `json:"data,omitempty"`
 }
 
 type Target struct {

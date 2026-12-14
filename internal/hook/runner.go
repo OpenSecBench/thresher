@@ -13,23 +13,35 @@ import (
 	"time"
 
 	"github.com/opensecbench/thresher/internal/core"
+	"github.com/opensecbench/thresher/internal/protocol"
 )
 
 const defaultHookTimeout = 30 * time.Second
 
 type Result struct {
-	Hook    string
-	Success bool
-	Error   string
-	Elapsed time.Duration
+	Hook     string
+	Success  bool
+	Error    string
+	Elapsed  time.Duration
+	Findings []core.Finding
+	Usage    core.Usage
 }
 
-func Run(ctx context.Context, spec core.HookSpec, event core.Event, sensitive map[string]bool) (Result, error) {
-	filtered := filterEvent(event, sensitive)
+func Run(ctx context.Context, spec core.HookSpec, event core.Event, target core.Target, sensitive map[string]bool) (Result, error) {
+	input := protocol.ExecInput{
+		Version: "1",
+		Context: protocol.ContextHook,
+		Target:  target,
+		Config:  spec.Config,
+		Event:   &event,
+	}
 
-	payload, err := json.Marshal(filtered)
+	filtered := filterEvent(event, sensitive)
+	input.Event = &filtered
+
+	payload, err := json.Marshal(input)
 	if err != nil {
-		return Result{Hook: spec.Name}, fmt.Errorf("marshal event: %w", err)
+		return Result{Hook: spec.Name}, fmt.Errorf("marshal hook input: %w", err)
 	}
 
 	timeout := spec.Timeout
@@ -40,7 +52,7 @@ func Run(ctx context.Context, spec core.HookSpec, event core.Event, sensitive ma
 	defer cancel()
 
 	if spec.Command != "" {
-		return runExec(ctx, spec, payload)
+		return runExec(ctx, spec, event, payload, sensitive)
 	}
 	if spec.URL != "" {
 		return runWebhook(ctx, spec, payload)
@@ -48,32 +60,96 @@ func Run(ctx context.Context, spec core.HookSpec, event core.Event, sensitive ma
 	return Result{Hook: spec.Name}, fmt.Errorf("hook %q: no command or URL", spec.Name)
 }
 
-func runExec(ctx context.Context, spec core.HookSpec, payload []byte) (Result, error) {
+func runExec(ctx context.Context, spec core.HookSpec, event core.Event, payload []byte, sensitive map[string]bool) (Result, error) {
 	start := time.Now()
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", spec.Command)
 	cmd.Stdin = bytes.NewReader(payload)
 
-	var stderr bytes.Buffer
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err := cmd.Run()
+	runErr := cmd.Run()
 	elapsed := time.Since(start)
 
-	if err != nil {
-		return Result{
-			Hook:    spec.Name,
-			Success: false,
-			Error:   fmt.Sprintf("%v: %s", err, stderr.String()),
-			Elapsed: elapsed,
-		}, nil
+	exitCode := 0
+	if runErr != nil {
+		if exitErr, ok := runErr.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		} else {
+			return Result{
+				Hook:    spec.Name,
+				Success: false,
+				Error:   fmt.Sprintf("%v: %s", runErr, stderr.String()),
+				Elapsed: elapsed,
+			}, nil
+		}
 	}
 
-	return Result{
+	result := Result{
 		Hook:    spec.Name,
-		Success: true,
 		Elapsed: elapsed,
-	}, nil
+	}
+
+	switch {
+	case exitCode == 0:
+		result.Success = true
+	case exitCode == 1:
+		result.Success = false
+		result.Error = stderr.String()
+	default:
+		result.Success = false
+		result.Error = fmt.Sprintf("hook exited with code %d: %s", exitCode, stderr.String())
+		return result, nil
+	}
+
+	// Parse stdout for findings and usage (exit ≥2 discards output above)
+	now := time.Now()
+	hookSource := "hook:" + spec.Name
+	moduleSensitive := sensitive[event.Module]
+
+	parseErr := protocol.ParseNDJSON(&stdout, protocol.FilteredHandler(protocol.ContextHook, func(msg protocol.OutputMessage) error {
+		switch msg.Type {
+		case protocol.MsgFinding:
+			if msg.Finding != nil {
+				f := *msg.Finding
+				f.Source = hookSource
+				if f.Status == "" {
+					f.Status = core.FindingOpen
+				}
+				f.FirstSeen = now
+				f.LastSeen = now
+				if f.Metadata == nil {
+					f.Metadata = map[string]any{}
+				}
+				f.Metadata["hook"] = spec.Name
+				f.Metadata["trigger_event"] = string(event.Kind)
+				if moduleSensitive {
+					f.Metadata["sensitivity"] = "high"
+				}
+				result.Findings = append(result.Findings, f)
+			}
+		case protocol.MsgUsage:
+			if msg.Usage != nil {
+				result.Usage.InputTokens += msg.Usage.InputTokens
+				result.Usage.OutputTokens += msg.Usage.OutputTokens
+				result.Usage.TotalTokens += msg.Usage.TotalTokens
+				result.Usage.Cost += msg.Usage.Cost
+				if msg.Usage.Model != "" {
+					result.Usage.Model = msg.Usage.Model
+				}
+			}
+		}
+		return nil
+	}))
+	if parseErr != nil {
+		result.Findings = nil
+		result.Error = fmt.Sprintf("parse hook output: %v", parseErr)
+		result.Success = false
+	}
+
+	return result, nil
 }
 
 var webhookClient = &http.Client{

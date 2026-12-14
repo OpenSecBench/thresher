@@ -295,7 +295,7 @@ func TestWebhook_BlockedURL(t *testing.T) {
 	}
 	event := core.Event{Kind: core.EventScanCompleted, Target: "test"}
 
-	result, err := Run(context.Background(), spec, event, nil)
+	result, err := Run(context.Background(), spec, event, core.Target{Name: "test"}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -314,7 +314,7 @@ func TestRun_NoCommandOrURL(t *testing.T) {
 	}
 	event := core.Event{Kind: core.EventScanCompleted, Target: "test"}
 
-	_, err := Run(context.Background(), spec, event, nil)
+	_, err := Run(context.Background(), spec, event, core.Target{Name: "test"}, nil)
 	if err == nil {
 		t.Fatal("expected error for hook with no command or URL")
 	}

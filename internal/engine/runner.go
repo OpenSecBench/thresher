@@ -46,8 +46,9 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 		}
 	}
 
-	input := protocol.ModuleInput{
+	input := protocol.ExecInput{
 		Version:        "1",
+		Context:        protocol.ContextModule,
 		Target:         target,
 		Chunk:          chunk,
 		Config:         spec.Config,
@@ -109,7 +110,7 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 	}
 
 	now := time.Now()
-	parseErr := protocol.ParseNDJSON(&stdout, func(msg protocol.OutputMessage) error {
+	parseErr := protocol.ParseNDJSON(&stdout, protocol.FilteredHandler(protocol.ContextModule, func(msg protocol.OutputMessage) error {
 		switch msg.Type {
 		case protocol.MsgFinding:
 			if msg.Finding != nil {
@@ -150,7 +151,7 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 			}
 		}
 		return nil
-	})
+	}))
 	if parseErr != nil {
 		result.Status = core.StatusError
 		result.Error = fmt.Sprintf("parse output: %v", parseErr)

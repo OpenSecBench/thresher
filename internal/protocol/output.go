@@ -5,9 +5,44 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/opensecbench/thresher/internal/core"
 )
+
+var allowedMessages = map[ExecContext]map[MessageType]bool{
+	ContextModule: {
+		MsgFinding:  true,
+		MsgArtifact: true,
+		MsgUsage:    true,
+		MsgProgress: true,
+		MsgSummary:  true,
+		MsgStatus:   true,
+	},
+	ContextChunker: {
+		MsgChunk:    true,
+		MsgUsage:    true,
+		MsgProgress: true,
+		MsgStatus:   true,
+	},
+	ContextHook: {
+		MsgFinding:  true,
+		MsgUsage:    true,
+		MsgProgress: true,
+		MsgStatus:   true,
+	},
+}
+
+func FilteredHandler(execCtx ExecContext, inner MessageHandler) MessageHandler {
+	allowed := allowedMessages[execCtx]
+	return func(msg OutputMessage) error {
+		if !allowed[msg.Type] {
+			slog.Debug("dropped message outside capability", "type", msg.Type, "context", execCtx)
+			return nil
+		}
+		return inner(msg)
+	}
+}
 
 type MessageType string
 
