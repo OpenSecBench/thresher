@@ -32,12 +32,16 @@ type ArtifactQuery struct {
 }
 
 type FindingQuery struct {
-	Target   string
-	Source   string
-	Chunk    string
-	Severity Severity
-	Status   FindingStatus
-	Limit    int
+	Target       string
+	Source       string
+	Chunk        string
+	Severity     Severity
+	Status       FindingStatus
+	ParentID     string
+	TopLevel     bool
+	RelatedTo    string
+	RelationKind RelationKind
+	Limit        int
 }
 
 type EventQuery struct {

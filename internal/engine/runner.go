@@ -115,7 +115,9 @@ func (r *Runner) Run(ctx context.Context, spec core.ModuleSpec, target core.Targ
 			if msg.Finding != nil {
 				f := *msg.Finding
 				f.Source = spec.Name
-				f.Status = core.FindingOpen
+				if f.Status == "" {
+					f.Status = core.FindingOpen
+				}
 				f.FirstSeen = now
 				f.LastSeen = now
 				f.ID = findingID(f, target.Name)

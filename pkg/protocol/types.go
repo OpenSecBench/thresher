@@ -69,12 +69,31 @@ type UsageOutput struct {
 }
 
 type FindingOutput struct {
-	RuleID      string         `json:"rule_id"`
-	Severity    string         `json:"severity"`
-	Title       string         `json:"title"`
-	Description string         `json:"description,omitempty"`
-	Location    *Location      `json:"location,omitempty"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
+	RuleID       string            `json:"rule_id"`
+	Severity     string            `json:"severity"`
+	Title        string            `json:"title"`
+	Description  string            `json:"description,omitempty"`
+	Location     *Location         `json:"location,omitempty"`
+	Metadata     map[string]any    `json:"metadata,omitempty"`
+	Status       string            `json:"status,omitempty"`
+	StatusDetail *StatusDetail     `json:"status_detail,omitempty"`
+	Relations    []FindingRelation `json:"relations,omitempty"`
+	ParentID     string            `json:"parent_id,omitempty"`
+}
+
+type StatusDetail struct {
+	Reason    string `json:"reason"`
+	Rationale string `json:"rationale,omitempty"`
+	Author    string `json:"author,omitempty"`
+	Timestamp string `json:"timestamp,omitempty"`
+}
+
+type FindingRelation struct {
+	Kind      string `json:"kind"`
+	FindingID string `json:"finding_id"`
+	Label     string `json:"label,omitempty"`
+	Viable    *bool  `json:"viable,omitempty"`
+	Source    string `json:"source,omitempty"`
 }
 
 type Location struct {

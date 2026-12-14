@@ -14,25 +14,57 @@ const (
 
 type FindingStatus string
 
+// Well-known statuses. The engine uses open and absent for reconciliation.
+// Modules and users may use any string value as a status.
 const (
 	FindingOpen       FindingStatus = "open"
 	FindingFixed      FindingStatus = "fixed"
 	FindingAbsent     FindingStatus = "absent"
 	FindingSuppressed FindingStatus = "suppressed"
+	FindingDismissed  FindingStatus = "dismissed"
 )
 
+type RelationKind string
+
+// Well-known relation kinds. Modules may use any string value.
+const (
+	RelChain      RelationKind = "chain"
+	RelDuplicate  RelationKind = "duplicate"
+	RelVariant    RelationKind = "variant"
+	RelSupersedes RelationKind = "supersedes"
+	RelMitigates  RelationKind = "mitigates"
+)
+
+type StatusDetail struct {
+	Reason    string    `json:"reason"`
+	Rationale string    `json:"rationale,omitempty"`
+	Author    string    `json:"author,omitempty"`
+	Timestamp time.Time `json:"timestamp,omitempty"`
+}
+
+type FindingRelation struct {
+	Kind      RelationKind `json:"kind"`
+	FindingID string       `json:"finding_id"`
+	Label     string       `json:"label,omitempty"`
+	Viable    *bool        `json:"viable,omitempty"`
+	Source    string       `json:"source,omitempty"`
+}
+
 type Finding struct {
-	ID          string         `json:"id"`
-	RuleID      string         `json:"rule_id"`
-	Source      string         `json:"source"`
-	Severity    Severity       `json:"severity"`
-	Title       string         `json:"title"`
-	Description string         `json:"description,omitempty"`
-	Location    *Location      `json:"location,omitempty"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
-	FirstSeen   time.Time      `json:"first_seen"`
-	LastSeen    time.Time      `json:"last_seen"`
-	Status      FindingStatus  `json:"status"`
+	ID           string            `json:"id"`
+	RuleID       string            `json:"rule_id"`
+	Source       string            `json:"source"`
+	Severity     Severity          `json:"severity"`
+	Title        string            `json:"title"`
+	Description  string            `json:"description,omitempty"`
+	Location     *Location         `json:"location,omitempty"`
+	Metadata     map[string]any    `json:"metadata,omitempty"`
+	FirstSeen    time.Time         `json:"first_seen"`
+	LastSeen     time.Time         `json:"last_seen"`
+	Status       FindingStatus     `json:"status"`
+	StatusDetail *StatusDetail     `json:"status_detail,omitempty"`
+	Relations    []FindingRelation `json:"relations,omitempty"`
+	ParentID     string            `json:"parent_id,omitempty"`
 }
 
 type Location struct {

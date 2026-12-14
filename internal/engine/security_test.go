@@ -251,6 +251,60 @@ func TestImport_SensitivityRedaction_WithoutSource(t *testing.T) {
 	}
 }
 
+func TestRunner_PreservesModuleEmittedStatus(t *testing.T) {
+	dir := setupTarget(t, map[string]string{"main.go": "package main"})
+
+	script := writeModule(t, "status-mod", `
+cat > /dev/null
+echo '{"type":"finding","finding":{"rule_id":"chain-01","severity":"high","title":"evaluated chain","status":"dismissed","status_detail":{"reason":"false-positive","rationale":"chain not viable"}}}'
+echo '{"type":"finding","finding":{"rule_id":"vuln-01","severity":"medium","title":"real vuln"}}'
+echo '{"type":"finding","finding":{"rule_id":"triage-01","severity":"low","title":"needs review","status":"needs-triage"}}'
+`)
+
+	storeDir := filepath.Join(dir, ".thresher")
+	store := fs.New(storeDir)
+	store.Init(filepath.Base(dir))
+
+	spec := core.ModuleSpec{
+		Name:    "status-mod",
+		Command: script,
+		Timeout: 10 * time.Second,
+	}
+	runner := NewRunner(store)
+	target := core.Target{Path: dir, Name: filepath.Base(dir)}
+
+	result, err := runner.Run(context.Background(), spec, target, nil, &RunOpts{AllChanged: true})
+	if err != nil {
+		t.Fatalf("run failed: %v", err)
+	}
+	if len(result.Findings) != 3 {
+		t.Fatalf("expected 3 findings, got %d", len(result.Findings))
+	}
+
+	byRule := make(map[string]core.Finding)
+	for _, f := range result.Findings {
+		byRule[f.RuleID] = f
+	}
+
+	// Dismissed finding should preserve its status
+	if f := byRule["chain-01"]; f.Status != core.FindingDismissed {
+		t.Errorf("chain-01: expected status dismissed, got %s", f.Status)
+	}
+	if f := byRule["chain-01"]; f.StatusDetail == nil || f.StatusDetail.Reason != "false-positive" {
+		t.Error("chain-01: StatusDetail not preserved")
+	}
+
+	// Finding without status should default to open
+	if f := byRule["vuln-01"]; f.Status != core.FindingOpen {
+		t.Errorf("vuln-01: expected status open, got %s", f.Status)
+	}
+
+	// Custom status should be preserved as-is
+	if f := byRule["triage-01"]; f.Status != "needs-triage" {
+		t.Errorf("triage-01: expected status needs-triage, got %s", f.Status)
+	}
+}
+
 func TestChunkerExec_PrecomputedHashTraversal(t *testing.T) {
 	// Gap: when an external chunker provides pre-computed hash+byte_size,
 	// hashFilesAbs is skipped, so its path boundary check never runs.

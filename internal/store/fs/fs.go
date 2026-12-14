@@ -269,6 +269,36 @@ func (s *FSStore) ListFindings(_ context.Context, q core.FindingQuery) ([]core.F
 			if q.Status != "" && f.Status != q.Status {
 				continue
 			}
+			if q.ParentID != "" && f.ParentID != q.ParentID {
+				continue
+			}
+			if q.TopLevel && f.ParentID != "" {
+				continue
+			}
+			if q.RelatedTo != "" {
+				found := false
+				for _, rel := range f.Relations {
+					if rel.FindingID == q.RelatedTo {
+						found = true
+						break
+					}
+				}
+				if !found {
+					continue
+				}
+			}
+			if q.RelationKind != "" {
+				found := false
+				for _, rel := range f.Relations {
+					if rel.Kind == q.RelationKind {
+						found = true
+						break
+					}
+				}
+				if !found {
+					continue
+				}
+			}
 			results = append(results, f)
 			if q.Limit > 0 && len(results) >= q.Limit {
 				return results, nil
