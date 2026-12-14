@@ -47,9 +47,13 @@ func (r *LLMRunner) Run(ctx context.Context, spec core.ModuleSpec, target core.T
 		return nil, fmt.Errorf("get provider %q: %w", spec.Provider, err)
 	}
 
-	code, err := r.loadCode(target, chunk)
-	if err != nil {
-		return nil, fmt.Errorf("load code: %w", err)
+	var code string
+	if r.shouldIncludeCode(spec) {
+		var err error
+		code, err = r.loadCode(target, chunk)
+		if err != nil {
+			return nil, fmt.Errorf("load code: %w", err)
+		}
 	}
 
 	var upstreamFindings []core.Finding
@@ -283,6 +287,14 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 	}
 
 	return result, nil
+}
+
+func (r *LLMRunner) shouldIncludeCode(spec core.ModuleSpec) bool {
+	if spec.Prompt != nil && spec.Prompt.IncludeCode != nil {
+		return *spec.Prompt.IncludeCode
+	}
+	// Default: include code in simple mode (no tools), skip in agent mode
+	return spec.Tools == nil || (len(spec.Tools.Builtins) == 0 && len(spec.Tools.Custom) == 0)
 }
 
 func (r *LLMRunner) loadCode(target core.Target, chunk *core.Chunk) (string, error) {

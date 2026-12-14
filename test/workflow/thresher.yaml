@@ -1,0 +1,81 @@
+target:
+  path: ../..
+  name: thresher
+
+store:
+  path: test/workflow/.thresher
+
+providers:
+  openai:
+    type: openai
+    model: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+
+chunking:
+  strategy: llm
+  config:
+    provider: openai
+    max_chunks: 8
+
+cache:
+  enabled: true
+  file_patterns:
+    - "**/*.go"
+    - "go.mod"
+    - "go.sum"
+
+modules:
+  # SAST: semgrep with Go security rules
+  - name: semgrep
+    command: modules/semgrep.sh
+    scope: chunk
+    timeout: 5m
+    labels:
+      type: sast
+      tool: semgrep
+
+  # SCA: trivy dependency vulnerability scan
+  # cache: false — CVE databases update independently of code changes
+  - name: trivy
+    command: modules/trivy.sh
+    scope: target
+    timeout: 5m
+    cache: false
+    labels:
+      type: sca
+      tool: trivy
+
+  # Secret scanning: trufflehog
+  # cache: false — signature databases update independently of code changes
+  - name: trufflehog
+    command: modules/trufflehog.sh
+    scope: target
+    timeout: 5m
+    cache: false
+    labels:
+      type: secrets
+      tool: trufflehog
+
+  # LLM consolidation: dedup, validate, prioritize
+  - name: consolidate
+    type: llm
+    provider: openai
+    scope: target
+    inputs: [semgrep, trivy, trufflehog]
+    prompt:
+      system_file: prompts/consolidate.md
+    tools:
+      builtins: [read_file, search, find_references]
+    agent:
+      max_turns: 10
+    budget:
+      max_tokens: 100000
+    labels:
+      type: consolidation
+
+pipelines:
+  - name: full
+    modules: [semgrep, trivy, trufflehog, consolidate]
+
+defaults:
+  timeout: 5m
