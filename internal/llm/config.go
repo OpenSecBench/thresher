@@ -14,6 +14,7 @@ type ProviderConfig struct {
 	Endpoint   string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
 	Region     string `yaml:"region,omitempty" json:"region,omitempty"`
 	AWSProfile string `yaml:"aws_profile,omitempty" json:"aws_profile,omitempty"`
+	AllowLocal bool   `yaml:"allow_local,omitempty" json:"allow_local,omitempty"`
 }
 
 func (c *ProviderConfig) Validate() error {
@@ -28,7 +29,7 @@ func (c *ProviderConfig) Validate() error {
 	if (c.Type == "anthropic" || c.Type == "openai") && c.APIKeyEnv == "" {
 		return fmt.Errorf("api_key_env is required for %s providers", c.Type)
 	}
-	if c.Endpoint != "" {
+	if c.Endpoint != "" && !c.AllowLocal && c.Type != "ollama" {
 		if err := ValidateEndpointURL(c.Endpoint); err != nil {
 			return fmt.Errorf("endpoint: %w", err)
 		}

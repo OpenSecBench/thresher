@@ -45,21 +45,27 @@ func loadConfig() (*config.Config, error) {
 }
 
 func enrichTargetFromGit(cfg *config.Config) {
-	path := cfg.Target.Path
-	if !git.IsRepo(path) {
+	enrichTargetConfig(&cfg.Target)
+	for i := range cfg.Targets {
+		enrichTargetConfig(&cfg.Targets[i])
+	}
+}
+
+func enrichTargetConfig(tc *config.TargetConfig) {
+	if !git.IsRepo(tc.Path) {
 		return
 	}
-	if cfg.Target.Kind == "" {
-		cfg.Target.Kind = "repo"
+	if tc.Kind == "" {
+		tc.Kind = "repo"
 	}
-	if cfg.Target.Ref == "" {
-		if ref, err := git.ResolveRef(path); err == nil {
-			cfg.Target.Ref = ref
+	if tc.Ref == "" {
+		if ref, err := git.ResolveRef(tc.Path); err == nil {
+			tc.Ref = ref
 		}
 	}
-	if cfg.Target.Remote == "" {
-		if remote, err := git.Remote(path); err == nil {
-			cfg.Target.Remote = remote
+	if tc.Remote == "" {
+		if remote, err := git.Remote(tc.Path); err == nil {
+			tc.Remote = remote
 		}
 	}
 }

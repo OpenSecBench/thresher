@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/opensecbench/thresher/internal/llm"
@@ -40,7 +41,18 @@ func (c *Client) SupportsTools() bool { return true }
 
 func (c *Client) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatResponse, error) {
 	body := c.buildRequest(req)
+	resp, err := c.doChat(ctx, body)
+	if err != nil && len(body.Tools) > 0 && isServerError(err) {
+		resp, err = c.doChat(ctx, body)
+	}
+	return resp, err
+}
 
+func isServerError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "ollama api error (500)")
+}
+
+func (c *Client) doChat(ctx context.Context, body apiRequest) (*llm.ChatResponse, error) {
 	jsonBody, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)

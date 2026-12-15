@@ -59,15 +59,17 @@ func (e *Engine) ForTarget(t core.Target) *Engine {
 	cfgCopy.Target.Ref = t.Ref
 	cfgCopy.Target.Remote = t.Remote
 	return &Engine{
-		Config:   &cfgCopy,
-		Store:    e.Store,
-		Registry: e.Registry,
-		Runner:   e.Runner,
-		Chunker:  e.Chunker,
-		HookBus:  e.HookBus,
-		Logger:   e.Logger,
-		Force:    e.Force,
-		DryRun:   e.DryRun,
+		Config:     &cfgCopy,
+		Store:      e.Store,
+		Registry:   e.Registry,
+		Runner:     e.Runner,
+		LLMRunner:  e.LLMRunner,
+		Chunker:    e.Chunker,
+		HookBus:    e.HookBus,
+		Logger:     e.Logger,
+		RunContext: e.RunContext,
+		Force:      e.Force,
+		DryRun:     e.DryRun,
 	}
 }
 

@@ -89,9 +89,13 @@ configured pipeline name is used as the pipeline; the rest are target paths.`,
 				if len(cliTargets) == 1 {
 					cfg.Target.Path = cliTargets[0].Path
 					cfg.Target.Name = cliTargets[0].Name
+					cfg.Target.Ref = ""
+					cfg.Target.Remote = ""
+					cfg.Target.Kind = ""
 				} else {
 					cfg.Targets = cliTargets
 				}
+				enrichTargetFromGit(cfg)
 			}
 
 			if cfg.IsMultiTarget() {
