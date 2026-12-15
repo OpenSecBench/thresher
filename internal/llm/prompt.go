@@ -105,11 +105,45 @@ func RenderSystemPrompt(promptCfg *PromptConfig, configDir string, pctx *PromptC
 	return buf.String(), nil
 }
 
-func loadPromptText(cfg *PromptConfig, configDir string) (string, error) {
-	if cfg.System != "" {
-		return cfg.System, nil
+func RenderUserPrompt(promptCfg *PromptConfig, configDir string, pctx *PromptContext) (string, error) {
+	if promptCfg.User == "" && promptCfg.UserFile == "" {
+		return "", nil
 	}
-	path := cfg.SystemFile
+
+	tmplText, err := loadFileOrInline(promptCfg.User, promptCfg.UserFile, configDir)
+	if err != nil {
+		return "", err
+	}
+
+	tmpl := template.New("user").Funcs(templateFuncs)
+
+	if promptCfg.UserFile != "" {
+		if err := loadAssociatedTemplates(tmpl, promptCfg.UserFile, configDir); err != nil {
+			return "", fmt.Errorf("load user prompt includes: %w", err)
+		}
+	}
+
+	if _, err := tmpl.Parse(tmplText); err != nil {
+		return "", fmt.Errorf("parse user prompt template: %w", err)
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, pctx); err != nil {
+		return "", fmt.Errorf("render user prompt template: %w", err)
+	}
+
+	return buf.String(), nil
+}
+
+func loadPromptText(cfg *PromptConfig, configDir string) (string, error) {
+	return loadFileOrInline(cfg.System, cfg.SystemFile, configDir)
+}
+
+func loadFileOrInline(inline, file, configDir string) (string, error) {
+	if inline != "" {
+		return inline, nil
+	}
+	path := file
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(configDir, path)
 	}
@@ -126,12 +160,12 @@ func loadPromptText(cfg *PromptConfig, configDir string) (string, error) {
 
 	cleaned := filepath.Clean(absPath)
 	if !strings.HasPrefix(cleaned, absConfig+string(filepath.Separator)) && cleaned != absConfig {
-		return "", fmt.Errorf("system_file %q escapes config directory", cfg.SystemFile)
+		return "", fmt.Errorf("prompt file %q escapes config directory", file)
 	}
 
 	data, err := os.ReadFile(absPath)
 	if err != nil {
-		return "", fmt.Errorf("read prompt file %s: %w", cfg.SystemFile, err)
+		return "", fmt.Errorf("read prompt file %s: %w", file, err)
 	}
 	return string(data), nil
 }

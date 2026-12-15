@@ -29,6 +29,8 @@ func (s *ModuleSpec) IsLLM() bool {
 type ModulePrompt struct {
 	System      string   `yaml:"system,omitempty" json:"system,omitempty"`
 	SystemFile  string   `yaml:"system_file,omitempty" json:"system_file,omitempty"`
+	User        string   `yaml:"user,omitempty" json:"user,omitempty"`
+	UserFile    string   `yaml:"user_file,omitempty" json:"user_file,omitempty"`
 	Focus       []string `yaml:"focus,omitempty" json:"focus,omitempty"`
 	IncludeCode *bool    `yaml:"include_code,omitempty" json:"include_code,omitempty"`
 }

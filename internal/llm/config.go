@@ -74,6 +74,8 @@ func ValidateEndpointURL(rawURL string) error {
 type PromptConfig struct {
 	System     string   `yaml:"system,omitempty" json:"system,omitempty"`
 	SystemFile string   `yaml:"system_file,omitempty" json:"system_file,omitempty"`
+	User       string   `yaml:"user,omitempty" json:"user,omitempty"`
+	UserFile   string   `yaml:"user_file,omitempty" json:"user_file,omitempty"`
 	Focus      []string `yaml:"focus,omitempty" json:"focus,omitempty"`
 }
 
