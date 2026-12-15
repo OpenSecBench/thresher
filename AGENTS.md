@@ -15,23 +15,37 @@ make clean        # remove bin/
 
 - `cmd/thresher/` — entrypoint
 - `internal/core/` — core types (zero internal deps, everything depends on this)
-- `internal/config/` — config loading and validation
-- `internal/engine/` — orchestration (module runner, chunker, pipeline, cache)
-- `internal/store/fs/` — filesystem store implementation
-- `internal/protocol/` — module/chunker protocol types + NDJSON parser
+- `internal/config/` — config loading, validation, global+project merge
+- `internal/context/` — run context (mode, trigger, metadata)
+- `internal/engine/` — orchestration (chunker, exec runner, LLM runner, pipeline, cache)
+- `internal/executor/` — DAG executor with GateFunc budget enforcement and parallel fan-out
+- `internal/store/fs/` — filesystem store (registry, baselines, snapshots)
+- `internal/protocol/` — module/chunker protocol types + NDJSON parser (10MB line cap)
 - `internal/cli/` — cobra command definitions
-- `internal/hook/` — hook execution
+- `internal/hook/` — hook execution (command + webhook, with sensitive data redaction)
 - `internal/git/` — git operations
-- `internal/format/` — output formatters
+- `internal/github/` — GitHub integration
+- `internal/format/` — output formatters (SARIF, JSON, CSV)
+- `internal/kb/` — knowledge base interface + filesystem backend
+- `internal/llm/` — LLM provider abstraction, prompt builder, registry
+- `internal/llm/anthropic/` — Anthropic Messages API (prompt caching, tool use)
+- `internal/llm/openai/` — OpenAI Chat Completions
+- `internal/llm/bedrock/` — AWS Bedrock
+- `internal/llm/ollama/` — Ollama local models
+- `internal/llm/tools/` — built-in agent tools (read_file, search, list_files, git_log, git_blame, find_refs, read_finding, KB tools, exec custom tools)
 - `pkg/protocol/` — public protocol types for Go module authors
 - `examples/` — example modules, chunkers, configs
 
 ## Conventions
 
 - `internal/core/` has zero dependencies on other internal packages
-- Modules are exec-based: JSON stdin, NDJSON stdout, stderr for logs
+- Two module types: `type: llm` (native, thresher owns the LLM call) and exec-based (JSON stdin, NDJSON stdout)
+- LLM modules use providers configured in the `providers:` block; API keys are always env var names (`api_key_env:`), never inline
+- Built-in tools in `internal/llm/tools/` are read-only, scoped to target directory, with symlink boundary enforcement
 - Store interface is in `internal/core/`; implementations are in `internal/store/`
-- Config is YAML, loaded by `internal/config/`
+- Config is YAML, loaded by `internal/config/` (global config merges under project config)
 - Use `context.Context` for cancellation throughout
 - Errors should wrap with `fmt.Errorf("thing: %w", err)` for context
 - Tests go next to the code they test (`foo_test.go` alongside `foo.go`)
+- All file access on user-controlled paths must use `filepath.EvalSymlinks` + boundary check
+- GitHub Actions are pinned to commit SHAs, not mutable version tags

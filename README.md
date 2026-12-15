@@ -2,7 +2,7 @@
 
 Most teams run several analysis tools against their code — SAST, SCA, secret detection, custom checks, LLM-based review — but each tool has its own output format, its own caching story, and no awareness of the others. Thresher is the orchestration layer that sits in front of all of them.
 
-Point it at a repo and a set of modules (any executable that speaks JSON). It chunks the codebase, runs each module per-chunk, caches results by content hash so unchanged code is never re-analyzed, and tracks findings across runs with full lifecycle management. Import results from tools you already run. Export in SARIF, JSON, or CSV. Hook into finding events to route results wherever they need to go.
+Point it at a repo and a set of modules. It chunks the codebase, runs each module per-chunk, caches results by content hash so unchanged code is never re-analyzed, and tracks findings across runs with full lifecycle management. Modules can be executables that speak JSON or native LLM modules where thresher owns the prompt, tools, caching, and budget. Import results from tools you already run. Export in SARIF, JSON, or CSV. Hook into finding events to route results wherever they need to go.
 
 One binary, no infrastructure, designed to live in a CI pipeline.
 
@@ -76,7 +76,8 @@ modules:
 
   - name: deep-analysis
     command: ./modules/analyze.sh
-    scope: chunk
+    scope: chunk            # target or chunk
+    cache: true             # per-module cache control (default: true)
     sensitivity: high       # artifacts are treated as sensitive
     inputs: [grep-todo]     # receives grep-todo's artifacts as input
 
@@ -93,6 +94,73 @@ hooks:
     on: [scan.completed]
     url: "https://example.com/hooks/thresher"
 ```
+
+### Providers
+
+LLM providers are configured once and referenced by name from modules. API keys are always env var names — never put keys in config files.
+
+```yaml
+providers:
+  claude:
+    type: anthropic
+    model: claude-sonnet-4-20250514
+    api_key_env: ANTHROPIC_API_KEY
+
+  gpt4:
+    type: openai
+    model: gpt-4o
+    api_key_env: OPENAI_API_KEY
+
+  local:
+    type: ollama
+    model: llama3.2:8b
+    endpoint: http://localhost:11434
+```
+
+Provider types: `anthropic`, `openai` (also covers openai-compatible APIs via `endpoint`), `ollama`, `bedrock`.
+
+### Native LLM Modules
+
+Native `type: llm` modules let thresher own the full LLM experience — provider, prompt, tools, agent loop, caching, and budget.
+
+**Simple mode** (no tools) — single prompt, structured response:
+
+```yaml
+modules:
+  - name: quick-review
+    type: llm
+    provider: claude
+    scope: chunk
+    prompt:
+      system: "Review this code for security issues."
+      focus: [injection, auth-bypass]
+    budget:
+      max_cost_usd: 2.00
+```
+
+**Agent mode** (with tools) — multi-turn investigation loop:
+
+```yaml
+modules:
+  - name: deep-review
+    type: llm
+    provider: claude
+    scope: chunk
+    prompt:
+      system_file: prompts/deep-review.md
+      focus: [injection, auth-bypass, data-flow]
+    tools:
+      builtins: [read_file, search, list_files, git_log, git_blame]
+    agent:
+      max_turns: 15
+      context_management: truncate
+    budget:
+      max_cost_usd: 20.00
+```
+
+Built-in tools are read-only and scoped to the target directory. Custom exec-based tools can be added via `tools.custom`.
+
+Prompts support Go `text/template` with access to target, chunk, upstream findings, tags, and run context. Use `system_file` to keep prompts in separate files.
 
 ### Multi-Target
 
@@ -115,9 +183,9 @@ modules:
 thresher scan --concurrency 4
 ```
 
-## Writing Modules
+## Writing Exec Modules
 
-Modules are executables that read JSON from stdin and write NDJSON to stdout. Any language works — shell scripts, Python, Go binaries, etc.
+Exec modules are executables that read JSON from stdin and write NDJSON to stdout. Any language works — shell scripts, Python, Go binaries, etc. For LLM-based analysis, prefer native `type: llm` modules (see above) — exec modules are the escape hatch for tools that don't fit the native model.
 
 **Input** (JSON on stdin):
 
@@ -177,6 +245,19 @@ grep -rn 'TODO\|FIXME' "$TARGET_PATH" --include='*.go' 2>/dev/null | while IFS=:
 JSON
 done
 ```
+
+### Knowledge Base
+
+LLM modules can reference a knowledge base for additional context during analysis:
+
+```yaml
+knowledge:
+  - name: security-policies
+    path: ./docs/security
+    description: "Internal security policies and coding standards"
+```
+
+KB entries are available to agent-mode LLM modules via built-in tools (`list_kb`, `read_kb`, `search_kb`).
 
 ## Chunking
 
