@@ -261,7 +261,7 @@ func hashFilesAbs(root string, relPaths []string) (string, int64, error) {
 	var totalBytes int64
 	h := sha256.New()
 	for _, rel := range sorted {
-		abs := filepath.Join(root, rel)
+		abs := filepath.Join(rootAbs, rel)
 		realPath, err := filepath.EvalSymlinks(abs)
 		if err != nil {
 			return "", 0, fmt.Errorf("resolve path %s: %w", rel, err)

@@ -308,7 +308,7 @@ func (r *LLMRunner) loadCode(target core.Target, chunk *core.Chunk) (string, err
 
 	if chunk != nil && len(chunk.Files) > 0 {
 		for _, f := range chunk.Files {
-			absPath := filepath.Join(target.Path, f)
+			absPath := filepath.Join(realTarget, f)
 			realPath, err := filepath.EvalSymlinks(absPath)
 			if err != nil {
 				continue
@@ -323,7 +323,7 @@ func (r *LLMRunner) loadCode(target core.Target, chunk *core.Chunk) (string, err
 			files[f] = data
 		}
 	} else {
-		err := filepath.Walk(target.Path, func(path string, info os.FileInfo, err error) error {
+		err := filepath.Walk(realTarget, func(path string, info os.FileInfo, err error) error {
 			if err != nil || info.IsDir() {
 				return nil
 			}
@@ -340,7 +340,7 @@ func (r *LLMRunner) loadCode(target core.Target, chunk *core.Chunk) (string, err
 			if !strings.HasPrefix(realPath, realTarget+string(filepath.Separator)) && realPath != realTarget {
 				return nil
 			}
-			relPath, _ := filepath.Rel(target.Path, path)
+			relPath, _ := filepath.Rel(realTarget, path)
 			if strings.HasPrefix(relPath, ".") || strings.HasPrefix(relPath, "vendor/") || strings.HasPrefix(relPath, "node_modules/") {
 				return nil
 			}
