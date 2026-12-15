@@ -41,9 +41,11 @@ make clean        # remove bin/
 - `internal/core/` has zero dependencies on other internal packages
 - Two module types: `type: llm` (native, thresher owns the LLM call) and exec-based (JSON stdin, NDJSON stdout)
 - LLM modules use providers configured in the `providers:` block; API keys are always env var names (`api_key_env:`), never inline
+- LLM prompt config: `system`/`system_file` for system message, `user`/`user_file` for user message; both support Go `text/template` with `{{template "path/to/include.md"}}` for composable prompts
 - Built-in tools in `internal/llm/tools/` are read-only, scoped to target directory, with symlink boundary enforcement
 - Store interface is in `internal/core/`; implementations are in `internal/store/`
 - Config is YAML, loaded by `internal/config/` (global config merges under project config)
+- Targets can come from CLI args, `--glob`, or the config file; CLI targets override config targets
 - Use `context.Context` for cancellation throughout
 - Errors should wrap with `fmt.Errorf("thing: %w", err)` for context
 - Tests go next to the code they test (`foo_test.go` alongside `foo.go`)

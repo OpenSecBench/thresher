@@ -1,10 +1,9 @@
 # Thresher
 
-Most teams run several analysis tools against their code — SAST, SCA, secret detection, custom checks, LLM-based review — but each tool has its own output format, its own caching story, and no awareness of the others. Thresher is the orchestration layer that sits in front of all of them.
+A pipeline orchestrator that breaks targets into chunks and runs modules against them — scripts, external tools, LLM agents, or anything that reads JSON and writes results. Thresher handles the chunking, content-hash caching, finding lifecycle, and cross-module consolidation. You define what to run and how to decompose the work.
 
-Point it at a repo and a set of modules. It chunks the codebase, runs each module per-chunk, caches results by content hash so unchanged code is never re-analyzed, and tracks findings across runs with full lifecycle management. Modules can be executables that speak JSON or native LLM modules where thresher owns the prompt, tools, caching, and budget. Import results from tools you already run. Export in SARIF, JSON, or CSV. Hook into finding events to route results wherever they need to go.
+Its primary use case is security analysis: run SAST, SCA, and secret scanners alongside LLM-based code review in a single pipeline, then consolidate the results. See [chaff](https://github.com/opensecbench/chaff) for a drop-in security analysis kit built on thresher.
 
-One binary, no infrastructure, designed to live in a CI pipeline.
 
 ## Install
 
@@ -160,11 +159,41 @@ modules:
 
 Built-in tools are read-only and scoped to the target directory. Custom exec-based tools can be added via `tools.custom`.
 
-Prompts support Go `text/template` with access to target, chunk, upstream findings, tags, and run context. Use `system_file` to keep prompts in separate files.
+Prompts support Go `text/template` with access to target, chunk, upstream findings, tags, and run context. Use `system_file` to keep prompts in separate files — templates can include other `.md` files from the same directory tree with `{{template "core/preamble.md"}}`. Both system and user messages are configurable:
+
+```yaml
+prompt:
+  system_file: prompts/security/system.md
+  user: "You have {{len .Findings}} upstream findings to review."
+  focus: [injection, auth-bypass]
+```
 
 ### Multi-Target
 
-Scan multiple repositories in one run:
+Scan multiple repositories in one run. Targets can come from the config file, CLI arguments, or a glob pattern:
+
+```bash
+# Positional arguments
+thresher scan full ./repo-a ./repo-b
+
+# Shell glob expansion
+thresher scan full /repos/*
+
+# --glob flag (useful in scripts where you don't want shell expansion)
+thresher scan full --glob "/repos/*"
+
+# Parallel with concurrency control
+thresher scan full --glob "/repos/*" --concurrency 8
+```
+
+CLI targets override the config file's `target:` section, so the config defines *how* to scan and the CLI defines *what* to scan:
+
+```bash
+# Use a shared config against any repo
+thresher scan full --config ~/analysis-kit/configs/default.yaml /path/to/repo
+```
+
+Targets can also be listed in the config file:
 
 ```yaml
 targets:
@@ -172,15 +201,6 @@ targets:
     name: frontend
   - path: ./repo-b
     name: backend
-
-modules:
-  - name: lint
-    command: ./modules/lint.sh
-    scope: chunk
-```
-
-```bash
-thresher scan --concurrency 4
 ```
 
 ## Writing Exec Modules
