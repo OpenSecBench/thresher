@@ -85,8 +85,15 @@ func RenderSystemPrompt(promptCfg *PromptConfig, configDir string, pctx *PromptC
 		return "", err
 	}
 
-	tmpl, err := template.New("system").Funcs(templateFuncs).Parse(tmplText)
-	if err != nil {
+	tmpl := template.New("system").Funcs(templateFuncs)
+
+	if promptCfg.SystemFile != "" {
+		if err := loadAssociatedTemplates(tmpl, promptCfg.SystemFile, configDir); err != nil {
+			return "", fmt.Errorf("load prompt includes: %w", err)
+		}
+	}
+
+	if _, err := tmpl.Parse(tmplText); err != nil {
 		return "", fmt.Errorf("parse system prompt template: %w", err)
 	}
 
@@ -127,6 +134,45 @@ func loadPromptText(cfg *PromptConfig, configDir string) (string, error) {
 		return "", fmt.Errorf("read prompt file %s: %w", cfg.SystemFile, err)
 	}
 	return string(data), nil
+}
+
+func loadAssociatedTemplates(tmpl *template.Template, systemFile string, configDir string) error {
+	promptPath := systemFile
+	if !filepath.IsAbs(promptPath) {
+		promptPath = filepath.Join(configDir, promptPath)
+	}
+	absPrompt, err := filepath.Abs(promptPath)
+	if err != nil {
+		return err
+	}
+	promptDir := filepath.Dir(absPrompt)
+
+	// Walk the prompt's parent directory for .md files to register as sub-templates
+	baseDir := filepath.Dir(promptDir)
+	return filepath.WalkDir(baseDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".md") {
+			return nil
+		}
+		if path == absPrompt {
+			return nil
+		}
+		rel, err := filepath.Rel(baseDir, path)
+		if err != nil {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		_, err = tmpl.New(rel).Parse(string(data))
+		return err
+	})
 }
 
 func ValidatePromptTemplate(promptCfg *PromptConfig, configDir string) error {
