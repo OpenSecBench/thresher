@@ -82,8 +82,10 @@ func (r *LLMRunner) Run(ctx context.Context, spec core.ModuleSpec, target core.T
 		return nil, fmt.Errorf("render system prompt: %w", err)
 	}
 
-	systemPrompt += llm.BuildFocusSection(spec.Prompt.Focus)
-	systemPrompt += llm.BuildFindingsContext(pctx.Findings)
+	if len(pctx.Findings) == 0 {
+		systemPrompt += llm.BuildFocusSection(spec.Prompt.Focus)
+		systemPrompt += llm.BuildFindingsContext(pctx.Findings)
+	}
 
 	agentTools, err := r.buildTools(spec, target, upstreamFindings)
 	if err != nil {
@@ -95,7 +97,14 @@ func (r *LLMRunner) Run(ctx context.Context, spec core.ModuleSpec, target core.T
 		allTools = append(allTools, t.Definition())
 	}
 
-	userMsg := "Analyze the following source code:\n\n" + code
+	var userMsg string
+	if code != "" {
+		userMsg = "Analyze the following source code:\n\n" + code
+	} else if len(upstreamFindings) > 0 {
+		userMsg = fmt.Sprintf("You have %d upstream findings to triage. Review them using the tools available to you, validate each one against the actual code, and report your consolidated findings using report_findings.", len(upstreamFindings))
+	} else {
+		userMsg = "Begin your analysis using the tools available to you. Report findings using report_findings when done."
+	}
 
 	start := time.Now()
 
