@@ -66,7 +66,7 @@ func (t *gitBlameTool) Execute(ctx context.Context, input json.RawMessage) (stri
 	} else if in.StartLine > 0 {
 		args = append(args, "-L", strconv.Itoa(in.StartLine)+",+20")
 	}
-	args = append(args, in.Path)
+	args = append(args, "--", in.Path)
 
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = t.targetPath
