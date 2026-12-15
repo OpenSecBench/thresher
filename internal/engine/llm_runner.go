@@ -98,11 +98,14 @@ func (r *LLMRunner) Run(ctx context.Context, spec core.ModuleSpec, target core.T
 	}
 
 	var userMsg string
-	if code != "" {
+	switch {
+	case code != "" && len(upstreamFindings) > 0:
+		userMsg = fmt.Sprintf("Analyze the following source code. You also have %d upstream findings from other tools — use them as leads, verify them against the code, and look for issues they may have missed.\n\n%s", len(upstreamFindings), code)
+	case code != "":
 		userMsg = "Analyze the following source code:\n\n" + code
-	} else if len(upstreamFindings) > 0 {
-		userMsg = fmt.Sprintf("You have %d upstream findings to triage. Review them using the tools available to you, validate each one against the actual code, and report your consolidated findings using report_findings.", len(upstreamFindings))
-	} else {
+	case len(upstreamFindings) > 0:
+		userMsg = fmt.Sprintf("You have %d upstream findings to review. Use your tools to read the actual source code, validate each finding against it, and report your consolidated findings using report_findings.", len(upstreamFindings))
+	default:
 		userMsg = "Begin your analysis using the tools available to you. Report findings using report_findings when done."
 	}
 
