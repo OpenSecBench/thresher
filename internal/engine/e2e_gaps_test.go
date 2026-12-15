@@ -866,7 +866,7 @@ func TestE2E_RunMulti_ZeroConcurrency(t *testing.T) {
 	}
 
 	// concurrency 0 should default to 4 and not panic
-	results := eng.RunMulti(context.Background(), targets, 0)
+	results := eng.RunMulti(context.Background(), targets, 0, "")
 	if len(results) != 1 {
 		t.Fatalf("expected 1 result, got %d", len(results))
 	}

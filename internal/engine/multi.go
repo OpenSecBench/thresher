@@ -14,7 +14,7 @@ type RepoResult struct {
 	Err     error
 }
 
-func (e *Engine) RunMulti(ctx context.Context, targets []core.Target, concurrency int) []RepoResult {
+func (e *Engine) RunMulti(ctx context.Context, targets []core.Target, concurrency int, pipeline string) []RepoResult {
 	if concurrency < 1 {
 		concurrency = 4
 	}
@@ -31,7 +31,13 @@ func (e *Engine) RunMulti(ctx context.Context, targets []core.Target, concurrenc
 			defer func() { <-sem }()
 
 			child := e.ForTarget(t)
-			moduleResults, err := child.RunAll(ctx)
+			var moduleResults []core.ModuleResult
+			var err error
+			if pipeline != "" {
+				moduleResults, err = child.RunPipeline(ctx, pipeline)
+			} else {
+				moduleResults, err = child.RunAll(ctx)
+			}
 
 			results[idx] = RepoResult{
 				Target:  t,

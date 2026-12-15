@@ -568,7 +568,7 @@ done
 		{Kind: core.TargetDirectory, Name: "repo-c", Path: filepath.Join(base, "repo-c")},
 	}
 
-	results := eng.RunMulti(context.Background(), targets, 2)
+	results := eng.RunMulti(context.Background(), targets, 2, "")
 	if len(results) != 3 {
 		t.Fatalf("expected 3 results, got %d", len(results))
 	}
@@ -616,7 +616,7 @@ func TestE2E_MultiTarget_PartialFailure(t *testing.T) {
 		{Kind: core.TargetDirectory, Name: "repo-missing", Path: filepath.Join(base, "does-not-exist")},
 	}
 
-	results := eng.RunMulti(context.Background(), targets, 2)
+	results := eng.RunMulti(context.Background(), targets, 2, "")
 	report := Aggregate(results)
 
 	if report.Succeeded != 1 {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/opensecbench/thresher/internal/config"
 	runctx "github.com/opensecbench/thresher/internal/context"
@@ -26,11 +27,23 @@ func newScanCmd() *cobra.Command {
 		trigger        string
 		baseRef        string
 		failOnFindings bool
+		glob           string
 	)
 
 	cmd := &cobra.Command{
-		Use:   "scan [pipeline]",
+		Use:   "scan [pipeline] [target-paths...]",
 		Short: "Run analysis modules",
+		Long: `Run analysis modules against one or more targets.
+
+Targets can come from:
+  - The config file (target: or targets: section)
+  - Positional arguments: thresher scan full ./repo-a ./repo-b
+  - Shell glob: thresher scan full /repos/*
+  - The --glob flag: thresher scan full --glob "/repos/*"
+
+When targets are provided on the command line, they override the config
+file's target section. The first positional argument that matches a
+configured pipeline name is used as the pipeline; the rest are target paths.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := loadConfig()
 			if err != nil {
@@ -61,10 +74,30 @@ func newScanCmd() *cobra.Command {
 
 			ctx := context.Background()
 
+			// Separate pipeline name from target paths in args.
+			pipeline, targetPaths := splitPipelineAndTargets(args, cfg)
+
+			// Collect CLI targets from positional args and --glob.
+			cliTargets, err := resolveTargetPaths(targetPaths, glob)
+			if err != nil {
+				return err
+			}
+
+			// CLI targets override config targets.
+			if len(cliTargets) > 0 {
+				cfg.Targets = nil
+				if len(cliTargets) == 1 {
+					cfg.Target.Path = cliTargets[0].Path
+					cfg.Target.Name = cliTargets[0].Name
+				} else {
+					cfg.Targets = cliTargets
+				}
+			}
+
 			if cfg.IsMultiTarget() {
 				targets := cfg.ResolveTargets()
 				slog.Info("running multi-target scan", "targets", len(targets), "concurrency", concurrency)
-				repoResults := eng.RunMulti(ctx, targets, concurrency)
+				repoResults := eng.RunMulti(ctx, targets, concurrency, pipeline)
 				report := engine.Aggregate(repoResults)
 				fmt.Print(engine.FormatAggregate(report))
 				if report.Failed > 0 {
@@ -84,9 +117,9 @@ func newScanCmd() *cobra.Command {
 				return checkFindings([]core.ModuleResult{*result}, rc, failOnFindings, cmd.Flags().Changed("fail-on-findings"))
 			}
 
-			if len(args) > 0 {
-				slog.Info("running pipeline", "pipeline", args[0])
-				results, err := eng.RunPipeline(ctx, args[0])
+			if pipeline != "" {
+				slog.Info("running pipeline", "pipeline", pipeline)
+				results, err := eng.RunPipeline(ctx, pipeline)
 				if err != nil {
 					return err
 				}
@@ -120,8 +153,55 @@ func newScanCmd() *cobra.Command {
 	cmd.Flags().StringVar(&trigger, "trigger", "", "run trigger (manual, pull_request, push, schedule) — overrides detection")
 	cmd.Flags().StringVar(&baseRef, "base-ref", "", "base ref for diff-aware modules — overrides detection")
 	cmd.Flags().BoolVar(&failOnFindings, "fail-on-findings", false, "exit 1 when findings exist (default: true in ci mode)")
+	cmd.Flags().StringVar(&glob, "glob", "", "glob pattern for target directories (e.g. \"/repos/*\")")
 
 	return cmd
+}
+
+// splitPipelineAndTargets separates the first arg as a pipeline name (if it
+// matches a configured pipeline) from the remaining target paths.
+func splitPipelineAndTargets(args []string, cfg *config.Config) (string, []string) {
+	if len(args) == 0 {
+		return "", nil
+	}
+	if cfg.FindPipeline(args[0]) != nil {
+		return args[0], args[1:]
+	}
+	return "", args
+}
+
+// resolveTargetPaths builds TargetConfigs from CLI paths and --glob.
+func resolveTargetPaths(paths []string, globPattern string) ([]config.TargetConfig, error) {
+	if globPattern != "" {
+		matches, err := filepath.Glob(globPattern)
+		if err != nil {
+			return nil, fmt.Errorf("invalid glob pattern: %w", err)
+		}
+		for _, m := range matches {
+			info, err := os.Stat(m)
+			if err != nil || !info.IsDir() {
+				continue
+			}
+			paths = append(paths, m)
+		}
+	}
+
+	if len(paths) == 0 {
+		return nil, nil
+	}
+
+	var targets []config.TargetConfig
+	for _, p := range paths {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return nil, fmt.Errorf("resolve path %s: %w", p, err)
+		}
+		targets = append(targets, config.TargetConfig{
+			Path: abs,
+			Name: filepath.Base(abs),
+		})
+	}
+	return targets, nil
 }
 
 func buildRunContext(cfg *config.Config, mode, trigger, baseRef string) *core.RunContext {
