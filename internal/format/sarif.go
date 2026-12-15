@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/opensecbench/thresher/internal/core"
@@ -133,7 +135,11 @@ func ParseSARIF(r io.Reader) ([]core.Finding, error) {
 				if loc.PhysicalLocation != nil {
 					f.Location = &core.Location{}
 					if loc.PhysicalLocation.ArtifactLocation != nil {
-						f.Location.File = loc.PhysicalLocation.ArtifactLocation.URI
+						uri := loc.PhysicalLocation.ArtifactLocation.URI
+						cleaned := filepath.Clean(uri)
+						if !filepath.IsAbs(cleaned) && !strings.HasPrefix(cleaned, "..") {
+							f.Location.File = cleaned
+						}
 					}
 					if loc.PhysicalLocation.Region != nil {
 						f.Location.StartLine = loc.PhysicalLocation.Region.StartLine

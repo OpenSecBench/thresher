@@ -54,7 +54,7 @@ func ValidateEndpointURL(rawURL string) error {
 
 	ips, err := net.LookupHost(host)
 	if err != nil {
-		return nil
+		return fmt.Errorf("endpoint DNS lookup failed for %q: %w", host, err)
 	}
 	for _, ipStr := range ips {
 		ip := net.ParseIP(ipStr)

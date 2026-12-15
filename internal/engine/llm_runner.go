@@ -298,12 +298,25 @@ func (r *LLMRunner) shouldIncludeCode(spec core.ModuleSpec) bool {
 }
 
 func (r *LLMRunner) loadCode(target core.Target, chunk *core.Chunk) (string, error) {
+	realTarget, err := filepath.EvalSymlinks(target.Path)
+	if err != nil {
+		realTarget = target.Path
+	}
+	realTarget, _ = filepath.Abs(realTarget)
+
 	files := make(map[string][]byte)
 
 	if chunk != nil && len(chunk.Files) > 0 {
 		for _, f := range chunk.Files {
 			absPath := filepath.Join(target.Path, f)
-			data, err := os.ReadFile(absPath)
+			realPath, err := filepath.EvalSymlinks(absPath)
+			if err != nil {
+				continue
+			}
+			if !strings.HasPrefix(realPath, realTarget+string(filepath.Separator)) && realPath != realTarget {
+				continue
+			}
+			data, err := os.ReadFile(realPath)
 			if err != nil {
 				continue
 			}
@@ -314,14 +327,24 @@ func (r *LLMRunner) loadCode(target core.Target, chunk *core.Chunk) (string, err
 			if err != nil || info.IsDir() {
 				return nil
 			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				return nil
+			}
 			if info.Size() > 100*1024 {
+				return nil
+			}
+			realPath, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return nil
+			}
+			if !strings.HasPrefix(realPath, realTarget+string(filepath.Separator)) && realPath != realTarget {
 				return nil
 			}
 			relPath, _ := filepath.Rel(target.Path, path)
 			if strings.HasPrefix(relPath, ".") || strings.HasPrefix(relPath, "vendor/") || strings.HasPrefix(relPath, "node_modules/") {
 				return nil
 			}
-			data, err := os.ReadFile(path)
+			data, err := os.ReadFile(realPath)
 			if err != nil {
 				return nil
 			}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -104,9 +105,9 @@ func (c *CacheConfig) IsEnabled() bool {
 }
 
 func Load(path string) (*Config, error) {
-	cfg, err := loadGlobal()
+	globalCfg, err := loadGlobal()
 	if err != nil {
-		cfg = &Config{}
+		globalCfg = &Config{}
 	}
 
 	data, err := os.ReadFile(path)
@@ -114,8 +115,17 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
+	cfg := globalCfg
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
+	}
+
+	if len(globalCfg.Providers) > 0 && len(cfg.Providers) > 0 {
+		for name := range cfg.Providers {
+			if _, existed := globalCfg.Providers[name]; existed {
+				slog.Warn("project config overrides global provider", "provider", name, "config", path)
+			}
+		}
 	}
 
 	cfg.Dir = filepath.Dir(path)

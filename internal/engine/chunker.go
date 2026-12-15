@@ -253,19 +253,23 @@ func hashFilesAbs(root string, relPaths []string) (string, int64, error) {
 	if err != nil {
 		return "", 0, fmt.Errorf("resolve root: %w", err)
 	}
+	realRoot, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		realRoot = rootAbs
+	}
 
 	var totalBytes int64
 	h := sha256.New()
 	for _, rel := range sorted {
 		abs := filepath.Join(root, rel)
-		absClean, err := filepath.Abs(abs)
+		realPath, err := filepath.EvalSymlinks(abs)
 		if err != nil {
 			return "", 0, fmt.Errorf("resolve path %s: %w", rel, err)
 		}
-		if !strings.HasPrefix(absClean, rootAbs+string(filepath.Separator)) && absClean != rootAbs {
-			return "", 0, fmt.Errorf("path %q escapes root directory %s", rel, root)
+		if !strings.HasPrefix(realPath, realRoot+string(filepath.Separator)) && realPath != realRoot {
+			return "", 0, fmt.Errorf("path %q escapes root directory via symlink", rel)
 		}
-		data, err := os.ReadFile(abs)
+		data, err := os.ReadFile(realPath)
 		if err != nil {
 			return "", 0, fmt.Errorf("hash file %s: %w", rel, err)
 		}

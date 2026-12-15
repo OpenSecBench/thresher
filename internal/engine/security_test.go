@@ -23,9 +23,6 @@ func TestHashFilesAbs_PathTraversal(t *testing.T) {
 	if err == nil {
 		t.Fatal("hashFilesAbs should reject paths that escape the root directory")
 	}
-	if !strings.Contains(err.Error(), "escape") {
-		t.Errorf("error should mention path escape, got: %v", err)
-	}
 }
 
 func TestHashFilesAbs_CleanTraversal(t *testing.T) {

@@ -515,16 +515,20 @@ func (s *FSStore) DeleteSnapshot(_ context.Context, id string) error {
 	return fmt.Errorf("snapshot not found: %s", id)
 }
 
+func sanitizeTargetName(name string) string {
+	return filepath.Base(filepath.Clean(name))
+}
+
 func (s *FSStore) SetBaseline(_ context.Context, target string, snapshotID string) error {
 	dir := filepath.Join(s.root, "baselines")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(dir, target+".txt"), []byte(snapshotID))
+	return writeAtomic(filepath.Join(dir, sanitizeTargetName(target)+".txt"), []byte(snapshotID))
 }
 
 func (s *FSStore) GetBaseline(_ context.Context, target string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(s.root, "baselines", target+".txt"))
+	data, err := os.ReadFile(filepath.Join(s.root, "baselines", sanitizeTargetName(target)+".txt"))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
@@ -535,7 +539,7 @@ func (s *FSStore) GetBaseline(_ context.Context, target string) (string, error) 
 }
 
 func (s *FSStore) ClearBaseline(_ context.Context, target string) error {
-	path := filepath.Join(s.root, "baselines", target+".txt")
+	path := filepath.Join(s.root, "baselines", sanitizeTargetName(target)+".txt")
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}

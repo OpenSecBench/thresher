@@ -95,8 +95,8 @@ func TestSecurePath_SymlinkInsideTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if filepath.Base(got) != "link.txt" {
-		t.Fatalf("unexpected path: %q", got)
+	if filepath.Base(got) != "real.txt" {
+		t.Fatalf("expected resolved path to real.txt, got: %q", got)
 	}
 }
 

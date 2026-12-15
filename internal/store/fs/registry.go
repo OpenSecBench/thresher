@@ -144,6 +144,9 @@ func (r *FileRegistry) HasChanged(_ context.Context, target core.Target, pattern
 		if err != nil {
 			return err
 		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
 		if info.IsDir() {
 			base := info.Name()
 			if base == ".git" || base == ".thresher" || base == "node_modules" || base == "vendor" {

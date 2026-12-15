@@ -62,6 +62,9 @@ func (k *FSKB) List(_ context.Context, q core.KBQuery) ([]core.KBEntryMeta, erro
 		if d.IsDir() {
 			return nil
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
 		if !isContentFile(d.Name()) {
 			return nil
 		}
@@ -137,6 +140,9 @@ func (k *FSKB) Search(_ context.Context, query string, opts core.KBSearchOpts) (
 			return nil
 		}
 		if d.IsDir() {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if !isContentFile(d.Name()) {
@@ -216,7 +222,7 @@ func (k *FSKB) securePath(id string) (string, error) {
 	if !strings.HasPrefix(realPath, realRoot+string(filepath.Separator)) && realPath != realRoot {
 		return "", fmt.Errorf("path escapes KB directory")
 	}
-	return absPath, nil
+	return realPath, nil
 }
 
 func entryTitle(relPath string) string {

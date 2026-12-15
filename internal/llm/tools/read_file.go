@@ -95,5 +95,5 @@ func securePath(targetPath, relPath string) (string, error) {
 		return "", fmt.Errorf("path escapes target directory")
 	}
 
-	return absPath, nil
+	return realPath, nil
 }
