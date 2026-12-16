@@ -151,15 +151,23 @@ func (r *LLMRunner) runSimpleMode(ctx context.Context, provider llm.Provider, sp
 		}, nil
 	}
 
-	result := &core.ModuleResult{
-		ModuleName: spec.Name,
-		Status:     core.StatusSuccess,
-		Usage:      tokenUsageToUsage(resp, spec.Provider),
+	findings, formatErrors := r.extractFindings(resp)
+	r.applyFindingMetadata(findings, spec, target, chunk, opts)
+
+	status := core.StatusSuccess
+	if formatErrors > 0 && len(findings) == 0 {
+		status = core.StatusFailure
 	}
 
-	findings := r.extractFindings(resp)
-	r.applyFindingMetadata(findings, spec, target, chunk, opts)
-	result.Findings = findings
+	result := &core.ModuleResult{
+		ModuleName: spec.Name,
+		Status:     status,
+		Usage:      tokenUsageToUsage(resp, spec.Provider),
+		Findings:   findings,
+	}
+	if formatErrors > 0 {
+		result.Error = fmt.Sprintf("%d tool-call format error(s)", formatErrors)
+	}
 
 	return result, nil
 }
@@ -183,6 +191,7 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 	messages := []llm.Message{llm.NewTextMessage(llm.RoleUser, userMsg)}
 	var allFindings []core.Finding
 	var totalUsage llm.TokenUsage
+	var formatErrors int
 
 	for turn := 0; turn < maxTurns; turn++ {
 		if spec.Budget != nil {
@@ -228,7 +237,16 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		var toolResults []llm.ToolResult
 		for _, call := range toolCalls {
 			if call.Name == "report_findings" {
-				findings := r.extractFindingsFromInput(call.Input)
+				findings, err := r.extractFindingsFromInput(call.Input)
+				if err != nil {
+					formatErrors++
+					toolResults = append(toolResults, llm.ToolResult{
+						ToolCallID: call.ID,
+						Content:    fmt.Sprintf("Error parsing findings: %v. Send findings as a JSON array, not a string.", err),
+						IsError:    true,
+					})
+					continue
+				}
 				r.applyFindingMetadata(findings, spec, target, chunk, opts)
 				allFindings = append(allFindings, findings...)
 				toolResults = append(toolResults, llm.ToolResult{
@@ -287,7 +305,11 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 			totalUsage.OutputTokens += resp.Usage.OutputTokens
 			for _, call := range resp.ToolCalls() {
 				if call.Name == "report_findings" {
-					findings := r.extractFindingsFromInput(call.Input)
+					findings, err := r.extractFindingsFromInput(call.Input)
+					if err != nil {
+						formatErrors++
+						continue
+					}
 					r.applyFindingMetadata(findings, spec, target, chunk, opts)
 					allFindings = append(allFindings, findings...)
 				}
@@ -295,11 +317,19 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		}
 	}
 
+	status := core.StatusSuccess
+	if formatErrors > 0 && len(allFindings) == 0 {
+		status = core.StatusFailure
+	}
+
 	result := &core.ModuleResult{
 		ModuleName: spec.Name,
-		Status:     core.StatusSuccess,
+		Status:     status,
 		Usage:      aggregateUsage(totalUsage, spec.Provider),
 		Findings:   allFindings,
+	}
+	if formatErrors > 0 {
+		result.Error = fmt.Sprintf("%d tool-call format error(s)", formatErrors)
 	}
 
 	return result, nil
@@ -488,27 +518,32 @@ func (r *LLMRunner) buildTools(spec core.ModuleSpec, target core.Target, upstrea
 	return result, nil
 }
 
-func (r *LLMRunner) extractFindings(resp *llm.ChatResponse) []core.Finding {
+func (r *LLMRunner) extractFindings(resp *llm.ChatResponse) ([]core.Finding, int) {
 	if resp == nil {
-		return nil
+		return nil, 0
 	}
 	var findings []core.Finding
+	var formatErrors int
 	for _, call := range resp.ToolCalls() {
 		if call.Name == "report_findings" {
-			f := r.extractFindingsFromInput(call.Input)
+			f, err := r.extractFindingsFromInput(call.Input)
+			if err != nil {
+				formatErrors++
+				continue
+			}
 			findings = append(findings, f...)
 		}
 	}
-	return findings
+	return findings, formatErrors
 }
 
-func (r *LLMRunner) extractFindingsFromInput(input json.RawMessage) []core.Finding {
+func (r *LLMRunner) extractFindingsFromInput(input json.RawMessage) ([]core.Finding, error) {
 	findings, err := llm.ExtractFindings(input)
 	if err != nil {
 		r.log().Warn("failed to extract findings from tool call", "error", err)
-		return nil
+		return nil, err
 	}
-	return findings
+	return findings, nil
 }
 
 func (r *LLMRunner) applyFindingMetadata(findings []core.Finding, spec core.ModuleSpec, target core.Target, chunk *core.Chunk, opts *RunOpts) {

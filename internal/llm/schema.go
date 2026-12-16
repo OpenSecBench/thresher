@@ -89,8 +89,21 @@ type SchemaFinding struct {
 func ExtractFindings(toolInput json.RawMessage) ([]core.Finding, error) {
 	var input ReportFindingsInput
 	if err := json.Unmarshal(toolInput, &input); err != nil {
+		// Some models string-encode the findings array. Try unwrapping once.
+		var wrapper struct {
+			Findings json.RawMessage `json:"findings"`
+		}
+		if json.Unmarshal(toolInput, &wrapper) == nil && len(wrapper.Findings) > 0 && wrapper.Findings[0] == '"' {
+			var encoded string
+			if json.Unmarshal(wrapper.Findings, &encoded) == nil {
+				if json.Unmarshal([]byte(encoded), &input.Findings) == nil {
+					goto parsed
+				}
+			}
+		}
 		return nil, fmt.Errorf("parse report_findings input: %w", err)
 	}
+parsed:
 
 	findings := make([]core.Finding, 0, len(input.Findings))
 	for _, sf := range input.Findings {
