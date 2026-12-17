@@ -60,5 +60,6 @@ type EventQuery struct {
 type SnapshotQuery struct {
 	Target string
 	Ref    string
+	Module string
 	Limit  int
 }

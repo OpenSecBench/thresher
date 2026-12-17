@@ -85,7 +85,7 @@ func parseLabels(raw []string) (map[string]string, error) {
 	return labels, nil
 }
 
-func newEngine(cfg *config.Config) *engine.Engine {
+func newEngine(cfg *config.Config) (*engine.Engine, error) {
 	store := fs.New(cfg.Store.Path)
 	eng := engine.New(cfg, store)
 	eng.Chunker.StorePath = cfg.Store.Path
@@ -106,24 +106,24 @@ func newEngine(cfg *config.Config) *engine.Engine {
 				Endpoint:   p.Endpoint,
 				Region:     p.Region,
 				AWSProfile: p.AWSProfile,
+				AllowLocal: p.AllowLocal,
 			}
 		}
 		if err := registry.LoadConfigs(providerConfigs); err != nil {
-			slog.Error("failed to load provider configs", "error", err)
-		} else {
-			configDir := cfg.Dir
-			if configDir == "" {
-				configDir = "."
-			}
-			eng.LLMRunner = engine.NewLLMRunner(store, registry, configDir)
-			eng.LLMRunner.Logger = slog.Default()
-			eng.LLMRunner.KBStores = initKBStores(cfg)
-			eng.LLMRunner.KBConfigs = cfg.Knowledge
-			eng.Chunker.LLMRegistry = registry
+			return nil, fmt.Errorf("load providers: %w", err)
 		}
+		configDir := cfg.Dir
+		if configDir == "" {
+			configDir = "."
+		}
+		eng.LLMRunner = engine.NewLLMRunner(store, registry, configDir)
+		eng.LLMRunner.Logger = slog.Default()
+		eng.LLMRunner.KBStores = initKBStores(cfg)
+		eng.LLMRunner.KBConfigs = cfg.Knowledge
+		eng.Chunker.LLMRegistry = registry
 	}
 
-	return eng
+	return eng, nil
 }
 
 func initKBStores(cfg *config.Config) map[string]core.KBStore {

@@ -47,7 +47,10 @@ func newStatusCmd() *cobra.Command {
 				fmt.Printf("  - %s (%s)\n", m.Name, m.Command)
 			}
 
-			eng := newEngine(cfg)
+			eng, err := newEngine(cfg)
+			if err != nil {
+				return err
+			}
 			ctx := context.Background()
 
 			// Show staleness per module

@@ -486,6 +486,11 @@ func (s *FSStore) ListSnapshots(_ context.Context, q core.SnapshotQuery) ([]core
 			if q.Ref != "" && snap.Ref != q.Ref {
 				continue
 			}
+			if q.Module != "" {
+				if _, ok := snap.Provenance[q.Module]; !ok {
+					continue
+				}
+			}
 			results = append(results, snap)
 		}
 	}

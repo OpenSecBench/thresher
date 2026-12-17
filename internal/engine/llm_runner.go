@@ -136,9 +136,10 @@ func (r *LLMRunner) runSimpleMode(ctx context.Context, provider llm.Provider, sp
 	defer cancel()
 
 	req := &llm.ChatRequest{
-		System:   systemPrompt,
-		Messages: []llm.Message{llm.NewTextMessage(llm.RoleUser, userMsg)},
-		Tools:    toolDefs,
+		System:    systemPrompt,
+		Messages:  []llm.Message{llm.NewTextMessage(llm.RoleUser, userMsg)},
+		Tools:     toolDefs,
+		MaxTokens: maxOutputTokens(spec),
 	}
 
 	resp, err := provider.Chat(timeoutCtx, req)
@@ -155,6 +156,9 @@ func (r *LLMRunner) runSimpleMode(ctx context.Context, provider llm.Provider, sp
 	r.applyFindingMetadata(findings, spec, target, chunk, opts)
 
 	status := core.StatusSuccess
+	if resp.StopReason == llm.StopMaxTokens {
+		status = core.StatusFailure
+	}
 	if formatErrors > 0 && len(findings) == 0 {
 		status = core.StatusFailure
 	}
@@ -165,8 +169,14 @@ func (r *LLMRunner) runSimpleMode(ctx context.Context, provider llm.Provider, sp
 		Usage:      tokenUsageToUsage(resp, spec.Provider),
 		Findings:   findings,
 	}
+	if resp.StopReason == llm.StopMaxTokens {
+		result.Error = "output truncated at max_tokens"
+	}
 	if formatErrors > 0 {
-		result.Error = fmt.Sprintf("%d tool-call format error(s)", formatErrors)
+		if result.Error != "" {
+			result.Error += "; "
+		}
+		result.Error += fmt.Sprintf("%d tool-call format error(s)", formatErrors)
 	}
 
 	return result, nil
@@ -203,9 +213,10 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		}
 
 		req := &llm.ChatRequest{
-			System:   systemPrompt,
-			Messages: messages,
-			Tools:    toolDefs,
+			System:    systemPrompt,
+			Messages:  messages,
+			Tools:     toolDefs,
+			MaxTokens: maxOutputTokens(spec),
 		}
 
 		resp, err := provider.Chat(timeoutCtx, req)
@@ -484,12 +495,13 @@ func (r *LLMRunner) buildTools(spec core.ModuleSpec, target core.Target, upstrea
 			line = f.Location.StartLine
 		}
 		tctx.Findings = append(tctx.Findings, tools.FindingRef{
-			ID:       f.ID,
-			Title:    f.Title,
-			Severity: string(f.Severity),
-			Source:   f.Source,
-			File:     loc,
-			Line:     line,
+			ID:          f.ID,
+			Title:       f.Title,
+			Severity:    string(f.Severity),
+			Source:      f.Source,
+			Description: f.Description,
+			File:        loc,
+			Line:        line,
 		})
 	}
 
@@ -592,6 +604,13 @@ func aggregateUsage(usage llm.TokenUsage, providerName string) core.Usage {
 		TotalTokens:  usage.InputTokens + usage.OutputTokens,
 		Model:        providerName,
 	}
+}
+
+func maxOutputTokens(spec core.ModuleSpec) int {
+	if spec.Budget != nil && spec.Budget.MaxOutputTokens > 0 {
+		return spec.Budget.MaxOutputTokens
+	}
+	return 0
 }
 
 func llmFindingID(f core.Finding, targetName string) string {

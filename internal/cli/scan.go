@@ -61,7 +61,10 @@ configured pipeline name is used as the pipeline; the rest are target paths.`,
 			rc := buildRunContext(cfg, mode, trigger, baseRef)
 			slog.Info("run context", "mode", rc.Mode, "trigger", rc.Trigger, "provider", rc.Provider)
 
-			eng := newEngine(cfg)
+			eng, err := newEngine(cfg)
+			if err != nil {
+				return err
+			}
 			eng.Force = force
 			eng.DryRun = dryRun
 			eng.RunContext = rc

@@ -632,6 +632,7 @@ func (e *Engine) loadPreviousChunkState(ctx context.Context, target core.Target,
 		snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{
 			Target: target.Name,
 			Ref:    target.Ref,
+			Module: moduleName,
 		})
 		if err == nil {
 			if s := findMatchingSnapshot(snaps); s != nil {
@@ -641,6 +642,7 @@ func (e *Engine) loadPreviousChunkState(ctx context.Context, target core.Target,
 	}
 	snaps, err := e.Store.ListSnapshots(ctx, core.SnapshotQuery{
 		Target: target.Name,
+		Module: moduleName,
 	})
 	if err != nil {
 		return nil

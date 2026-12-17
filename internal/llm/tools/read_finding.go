@@ -65,6 +65,9 @@ func (t *readFindingTool) Execute(_ context.Context, input json.RawMessage) (str
 		}
 		parts = append(parts, fmt.Sprintf("Location: %s", loc))
 	}
+	if f.Description != "" {
+		parts = append(parts, fmt.Sprintf("Description: %s", f.Description))
+	}
 
 	return strings.Join(parts, "\n"), nil
 }

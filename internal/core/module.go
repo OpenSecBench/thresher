@@ -53,8 +53,9 @@ type ModuleAgent struct {
 }
 
 type ModuleBudget struct {
-	MaxTokens  int64   `yaml:"max_tokens,omitempty" json:"max_tokens,omitempty"`
-	MaxCostUSD float64 `yaml:"max_cost_usd,omitempty" json:"max_cost_usd,omitempty"`
+	MaxTokens       int64   `yaml:"max_tokens,omitempty" json:"max_tokens,omitempty"`
+	MaxOutputTokens int     `yaml:"max_output_tokens,omitempty" json:"max_output_tokens,omitempty"`
+	MaxCostUSD      float64 `yaml:"max_cost_usd,omitempty" json:"max_cost_usd,omitempty"`
 }
 
 type RunStatus string

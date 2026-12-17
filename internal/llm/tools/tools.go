@@ -27,12 +27,13 @@ type ToolContext struct {
 }
 
 type FindingRef struct {
-	ID       string
-	Title    string
-	Severity string
-	Source   string
-	File     string
-	Line     int
+	ID          string
+	Title       string
+	Severity    string
+	Source      string
+	Description string
+	File        string
+	Line        int
 }
 
 func NewBuiltin(name string, tctx ToolContext) (Tool, error) {

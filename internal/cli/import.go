@@ -23,7 +23,10 @@ func newImportCmd() *cobra.Command {
 				return err
 			}
 
-			eng := newEngine(cfg)
+			eng, err := newEngine(cfg)
+			if err != nil {
+				return err
+			}
 			ctx := context.Background()
 
 			result, err := eng.Import(ctx, args, source, kind)

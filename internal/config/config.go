@@ -51,6 +51,7 @@ type ProviderSpec struct {
 	Endpoint   string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
 	Region     string `yaml:"region,omitempty" json:"region,omitempty"`
 	AWSProfile string `yaml:"aws_profile,omitempty" json:"aws_profile,omitempty"`
+	AllowLocal bool   `yaml:"allow_local,omitempty" json:"allow_local,omitempty"`
 }
 
 type TargetConfig struct {

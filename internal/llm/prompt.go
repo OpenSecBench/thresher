@@ -44,12 +44,13 @@ type ChunkInfo struct {
 }
 
 type FindingInfo struct {
-	ID       string
-	RuleID   string
-	Title    string
-	Severity string
-	Source   string
-	Location *LocationInfo
+	ID          string
+	RuleID      string
+	Title       string
+	Severity    string
+	Source      string
+	Description string
+	Location    *LocationInfo
 }
 
 type LocationInfo struct {
@@ -244,11 +245,12 @@ func FormatUpstreamFindings(findings []core.Finding) []FindingInfo {
 	infos := make([]FindingInfo, 0, len(findings))
 	for _, f := range findings {
 		info := FindingInfo{
-			ID:       f.ID,
-			RuleID:   f.RuleID,
-			Title:    f.Title,
-			Severity: string(f.Severity),
-			Source:   f.Source,
+			ID:          f.ID,
+			RuleID:      f.RuleID,
+			Title:       f.Title,
+			Severity:    string(f.Severity),
+			Source:      f.Source,
+			Description: f.Description,
 		}
 		if f.Location != nil {
 			info.Location = &LocationInfo{
@@ -286,6 +288,9 @@ func BuildFindingsContext(findings []FindingInfo) string {
 			loc = fmt.Sprintf(" at %s:%d", f.Location.File, f.Location.StartLine)
 		}
 		fmt.Fprintf(&buf, "- [%s] %s%s (%s)\n", strings.ToUpper(f.Severity), f.Title, loc, f.Source)
+		if f.Description != "" {
+			fmt.Fprintf(&buf, "  %s\n", f.Description)
+		}
 	}
 	return buf.String()
 }

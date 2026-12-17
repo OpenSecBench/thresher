@@ -32,7 +32,10 @@ func newBaselineSetCmd() *cobra.Command {
 				return err
 			}
 
-			eng := newEngine(cfg)
+			eng, err := newEngine(cfg)
+			if err != nil {
+				return err
+			}
 			ctx := context.Background()
 			target := cfg.ResolveTarget()
 
@@ -70,7 +73,10 @@ func newBaselineShowCmd() *cobra.Command {
 				return err
 			}
 
-			eng := newEngine(cfg)
+			eng, err := newEngine(cfg)
+			if err != nil {
+				return err
+			}
 			ctx := context.Background()
 			target := cfg.ResolveTarget()
 
@@ -121,7 +127,10 @@ func newBaselineClearCmd() *cobra.Command {
 				return err
 			}
 
-			eng := newEngine(cfg)
+			eng, err := newEngine(cfg)
+			if err != nil {
+				return err
+			}
 			ctx := context.Background()
 			target := cfg.ResolveTarget()
 
