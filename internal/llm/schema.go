@@ -38,7 +38,7 @@ var ReportFindingsSchema = json.RawMessage(`{
 					},
 					"end_line": {
 						"type": "integer",
-						"description": "Ending line number"
+						"description": "Ending line number of the vulnerable code span"
 					},
 					"description": {
 						"type": "string",
@@ -55,7 +55,7 @@ var ReportFindingsSchema = json.RawMessage(`{
 						"description": "Optional flat tags for this finding (e.g. reachable, network-accessible, auth-required)"
 					}
 				},
-				"required": ["rule_id", "severity", "title", "file", "start_line", "description", "confidence"]
+				"required": ["rule_id", "severity", "title", "file", "start_line", "end_line", "description", "confidence"]
 			}
 		}
 	},

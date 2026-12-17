@@ -260,8 +260,8 @@ func TestLLMRunnerBudgetEnforcement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.Status != core.StatusSuccess {
-		t.Errorf("expected success (budget exceeded but graceful), got %v", result.Status)
+	if result.Status != core.StatusFailure {
+		t.Errorf("expected failure (budget exceeded, no report_findings call), got %v", result.Status)
 	}
 	if provider.calls > 2 {
 		t.Errorf("expected budget to stop agent after 1-2 calls, got %d", provider.calls)

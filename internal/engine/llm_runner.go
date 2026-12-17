@@ -202,6 +202,7 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 	var allFindings []core.Finding
 	var totalUsage llm.TokenUsage
 	var formatErrors int
+	var reportCalled bool
 
 	for turn := 0; turn < maxTurns; turn++ {
 		if spec.Budget != nil {
@@ -212,10 +213,19 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 			}
 		}
 
+		lastTurn := turn == maxTurns-1
+		reqTools := toolDefs
+		turnPrompt := systemPrompt
+		if lastTurn {
+			turnPrompt += fmt.Sprintf("\n\nThis is your final turn (%d of %d). You MUST call report_findings now with your results.", turn+1, maxTurns)
+		} else if turn >= maxTurns-3 {
+			turnPrompt += fmt.Sprintf("\n\nYou are on turn %d of %d. Plan to call report_findings soon.", turn+1, maxTurns)
+		}
+
 		req := &llm.ChatRequest{
-			System:    systemPrompt,
+			System:    turnPrompt,
 			Messages:  messages,
-			Tools:     toolDefs,
+			Tools:     reqTools,
 			MaxTokens: maxOutputTokens(spec),
 		}
 
@@ -248,6 +258,7 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		var toolResults []llm.ToolResult
 		for _, call := range toolCalls {
 			if call.Name == "report_findings" {
+				reportCalled = true
 				findings, err := r.extractFindingsFromInput(call.Input)
 				if err != nil {
 					formatErrors++
@@ -300,15 +311,19 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		}
 	}
 
-	if len(allFindings) == 0 {
+	if !reportCalled {
 		r.log().Debug("agent ended without report_findings, sending nudge", "module", spec.Name)
 		messages = append(messages, llm.NewTextMessage(llm.RoleUser,
-			"You have not yet called report_findings. Please call it now with your findings, or with an empty array if you found no vulnerabilities."))
+			"You have not yet called report_findings. Call it now with your findings, or with an empty array if you found no issues. Do not use any other tools."))
+
+		// Send only report_findings as available tool — no investigation tools.
+		reportOnlyTools := []llm.ToolDef{llm.ReportFindingsTool()}
 
 		req := &llm.ChatRequest{
-			System:   systemPrompt,
-			Messages: messages,
-			Tools:    toolDefs,
+			System:    systemPrompt,
+			Messages:  messages,
+			Tools:     reportOnlyTools,
+			MaxTokens: maxOutputTokens(spec),
 		}
 		resp, err := provider.Chat(timeoutCtx, req)
 		if err == nil {
@@ -316,6 +331,7 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 			totalUsage.OutputTokens += resp.Usage.OutputTokens
 			for _, call := range resp.ToolCalls() {
 				if call.Name == "report_findings" {
+					reportCalled = true
 					findings, err := r.extractFindingsFromInput(call.Input)
 					if err != nil {
 						formatErrors++
@@ -329,7 +345,9 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 	}
 
 	status := core.StatusSuccess
-	if formatErrors > 0 && len(allFindings) == 0 {
+	if !reportCalled {
+		status = core.StatusFailure
+	} else if formatErrors > 0 && len(allFindings) == 0 {
 		status = core.StatusFailure
 	}
 
@@ -339,7 +357,9 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		Usage:      aggregateUsage(totalUsage, spec.Provider),
 		Findings:   allFindings,
 	}
-	if formatErrors > 0 {
+	if !reportCalled {
+		result.Error = "agent never called report_findings"
+	} else if formatErrors > 0 {
 		result.Error = fmt.Sprintf("%d tool-call format error(s)", formatErrors)
 	}
 
