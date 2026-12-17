@@ -213,7 +213,9 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 	)
 
 	if e.Store != nil {
-		e.reconcileFindings(ctx, target, moduleName, spec.Scope == "chunk", chunks, &combined)
+		if combined.Status == core.StatusSuccess {
+			e.reconcileFindings(ctx, target, moduleName, spec.Scope == "chunk", chunks, &combined)
+		}
 		if len(combined.Findings) > 0 {
 			if digest, err := e.storeFindingsDigest(ctx, target, moduleName, combined.Findings); err == nil {
 				combined.Artifacts = append(combined.Artifacts, digest)

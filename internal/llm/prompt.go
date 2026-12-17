@@ -232,9 +232,12 @@ func BuildCodeBlock(files map[string][]byte) string {
 	var buf bytes.Buffer
 	for _, name := range names {
 		fmt.Fprintf(&buf, "--- %s ---\n", name)
-		buf.Write(files[name])
-		if len(files[name]) > 0 && files[name][len(files[name])-1] != '\n' {
-			buf.WriteByte('\n')
+		lines := bytes.Split(files[name], []byte("\n"))
+		for i, line := range lines {
+			if i == len(lines)-1 && len(line) == 0 {
+				break
+			}
+			fmt.Fprintf(&buf, "%4d| %s\n", i+1, line)
 		}
 		buf.WriteByte('\n')
 	}
