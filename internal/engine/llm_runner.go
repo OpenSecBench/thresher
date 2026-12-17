@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -585,7 +586,7 @@ func (r *LLMRunner) applyFindingMetadata(findings []core.Finding, spec core.Modu
 		findings[i].Status = core.FindingOpen
 		findings[i].FirstSeen = now
 		findings[i].LastSeen = now
-		findings[i].ID = llmFindingID(findings[i], target.Name)
+		findings[i].ID = llmFindingID(findings[i], target.Name, target.Path)
 
 		if findings[i].Metadata == nil {
 			findings[i].Metadata = map[string]any{}
@@ -633,14 +634,40 @@ func maxOutputTokens(spec core.ModuleSpec) int {
 	return 0
 }
 
-func llmFindingID(f core.Finding, targetName string) string {
+func llmFindingID(f core.Finding, targetName, targetPath string) string {
 	file := ""
-	startLine := 0
+	anchor := ""
 	if f.Location != nil {
 		file = f.Location.File
-		startLine = f.Location.StartLine
+		anchor = lineAnchor(targetPath, f.Location.File, f.Location.StartLine)
 	}
-	raw := fmt.Sprintf("%s:%s:%d:%s", f.RuleID, file, startLine, targetName)
+	raw := fmt.Sprintf("%s:%s:%s:%s", f.RuleID, file, anchor, targetName)
 	h := sha256.Sum256([]byte(raw))
 	return fmt.Sprintf("%x", h[:16])
+}
+
+func lineAnchor(targetPath, file string, line int) string {
+	if file == "" || line <= 0 {
+		return "0"
+	}
+	full := filepath.Join(targetPath, file)
+	data, err := os.ReadFile(full)
+	if err != nil {
+		return fmt.Sprintf("%d", line)
+	}
+	lines := bytes.Split(data, []byte("\n"))
+	if line > len(lines) {
+		return fmt.Sprintf("%d", line)
+	}
+	text := normalizeWhitespace(string(lines[line-1]))
+	if text == "" {
+		return fmt.Sprintf("%d", line)
+	}
+	h := sha256.Sum256([]byte(text))
+	return fmt.Sprintf("%x", h[:8])
+}
+
+func normalizeWhitespace(s string) string {
+	fields := strings.Fields(s)
+	return strings.Join(fields, " ")
 }
