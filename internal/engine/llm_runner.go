@@ -204,12 +204,14 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 	var totalUsage llm.TokenUsage
 	var formatErrors int
 	var reportCalled bool
+	exitReason := "max_turns"
 
 	for turn := 0; turn < maxTurns; turn++ {
 		if spec.Budget != nil {
 			totalTokens := totalUsage.InputTokens + totalUsage.OutputTokens
 			if spec.Budget.MaxTokens > 0 && totalTokens >= spec.Budget.MaxTokens {
 				r.log().Info("agent budget exceeded (tokens)", "module", spec.Name, "tokens", totalTokens)
+				exitReason = "budget_exceeded"
 				break
 			}
 		}
@@ -223,9 +225,15 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 			turnPrompt += fmt.Sprintf("\n\nYou are on turn %d of %d. Plan to call report_findings soon.", turn+1, maxTurns)
 		}
 
+		reqMessages := messages
+		if spec.Agent != nil && spec.Agent.MaxContextTokens > 0 {
+			systemTokens := len(turnPrompt) / charsPerToken
+			reqMessages = truncateContext(messages, systemTokens, spec.Agent.MaxContextTokens)
+		}
+
 		req := &llm.ChatRequest{
 			System:    turnPrompt,
-			Messages:  messages,
+			Messages:  reqMessages,
 			Tools:     reqTools,
 			MaxTokens: maxOutputTokens(spec),
 		}
@@ -253,6 +261,7 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 
 		toolCalls := resp.ToolCalls()
 		if len(toolCalls) == 0 {
+			exitReason = "end_turn"
 			break
 		}
 
@@ -308,6 +317,7 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		messages = append(messages, llm.NewToolResultMessage(toolResults))
 
 		if resp.StopReason == llm.StopEndTurn {
+			exitReason = "end_turn"
 			break
 		}
 	}
@@ -325,6 +335,10 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 			Messages:  messages,
 			Tools:     reportOnlyTools,
 			MaxTokens: maxOutputTokens(spec),
+			ToolChoice: &llm.ToolChoice{
+				Type: "tool",
+				Name: "report_findings",
+			},
 		}
 		resp, err := provider.Chat(timeoutCtx, req)
 		if err == nil {
@@ -352,11 +366,20 @@ func (r *LLMRunner) runAgentMode(ctx context.Context, provider llm.Provider, spe
 		status = core.StatusFailure
 	}
 
+	if reportCalled {
+		if len(allFindings) > 0 {
+			exitReason = "reported"
+		} else {
+			exitReason = "reported_empty"
+		}
+	}
+
 	result := &core.ModuleResult{
 		ModuleName: spec.Name,
 		Status:     status,
 		Usage:      aggregateUsage(totalUsage, spec.Provider),
 		Findings:   allFindings,
+		Log:        fmt.Sprintf("exit_reason=%s", exitReason),
 	}
 	if !reportCalled {
 		result.Error = "agent never called report_findings"
@@ -670,4 +693,63 @@ func lineAnchor(targetPath, file string, line int) string {
 func normalizeWhitespace(s string) string {
 	fields := strings.Fields(s)
 	return strings.Join(fields, " ")
+}
+
+const charsPerToken = 4
+
+func estimateMessageTokens(msgs []llm.Message) int {
+	total := 0
+	for _, m := range msgs {
+		for _, b := range m.Content {
+			total += len(b.Text) + len(b.Content) + len(b.Input)
+		}
+	}
+	return total / charsPerToken
+}
+
+func truncateContext(messages []llm.Message, systemTokens, maxContextTokens int) []llm.Message {
+	if maxContextTokens <= 0 || len(messages) <= 2 {
+		return messages
+	}
+	budget := maxContextTokens - systemTokens
+	if budget <= 0 {
+		return messages
+	}
+
+	msgTokens := estimateMessageTokens(messages)
+	if msgTokens <= budget {
+		return messages
+	}
+
+	// Keep first message (initial user prompt) and trim from second message onward,
+	// preserving most recent messages.
+	first := messages[0]
+	rest := messages[1:]
+
+	firstTokens := estimateMessageTokens([]llm.Message{first})
+	remaining := budget - firstTokens
+	if remaining <= 0 {
+		return []llm.Message{first, rest[len(rest)-1]}
+	}
+
+	// Walk backwards, keeping messages until we run out of budget.
+	var kept []llm.Message
+	for i := len(rest) - 1; i >= 0; i-- {
+		mt := estimateMessageTokens([]llm.Message{rest[i]})
+		if remaining-mt < 0 && len(kept) > 0 {
+			break
+		}
+		remaining -= mt
+		kept = append(kept, rest[i])
+	}
+
+	// Reverse kept to restore order.
+	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
+		kept[i], kept[j] = kept[j], kept[i]
+	}
+
+	result := make([]llm.Message, 0, 1+len(kept))
+	result = append(result, first)
+	result = append(result, kept...)
+	return result
 }

@@ -80,7 +80,7 @@ type SchemaFinding struct {
 	Title       string            `json:"title"`
 	File        string            `json:"file"`
 	StartLine   int               `json:"start_line"`
-	EndLine     int               `json:"end_line,omitempty"`
+	EndLine     int               `json:"end_line"`
 	Description string            `json:"description"`
 	Confidence  string            `json:"confidence"`
 	Tags        []string          `json:"tags,omitempty"`

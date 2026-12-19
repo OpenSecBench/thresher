@@ -81,10 +81,11 @@ func (c *Client) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatRespo
 }
 
 type apiRequest struct {
-	Model       string            `json:"model"`
-	MaxTokens   int               `json:"max_tokens,omitempty"`
-	Messages    []apiMessage      `json:"messages"`
-	Tools       []apiTool         `json:"tools,omitempty"`
+	Model      string            `json:"model"`
+	MaxTokens  int               `json:"max_tokens,omitempty"`
+	Messages   []apiMessage      `json:"messages"`
+	Tools      []apiTool         `json:"tools,omitempty"`
+	ToolChoice any               `json:"tool_choice,omitempty"`
 }
 
 type apiMessage struct {
@@ -170,6 +171,20 @@ func (c *Client) buildRequest(req *llm.ChatRequest) apiRequest {
 				Parameters:  tool.InputSchema,
 			},
 		})
+	}
+
+	if req.ToolChoice != nil {
+		switch req.ToolChoice.Type {
+		case "required":
+			r.ToolChoice = "required"
+		case "tool":
+			r.ToolChoice = map[string]any{
+				"type":     "function",
+				"function": map[string]string{"name": req.ToolChoice.Name},
+			}
+		case "auto":
+			r.ToolChoice = "auto"
+		}
 	}
 
 	for _, msg := range req.Messages {

@@ -12,11 +12,17 @@ type Provider interface {
 }
 
 type ChatRequest struct {
-	System    string
-	Messages  []Message
-	Model     string
-	MaxTokens int
-	Tools     []ToolDef
+	System     string
+	Messages   []Message
+	Model      string
+	MaxTokens  int
+	Tools      []ToolDef
+	ToolChoice *ToolChoice
+}
+
+type ToolChoice struct {
+	Type string // "auto", "required", or "tool"
+	Name string // when Type == "tool", the specific tool name
 }
 
 type Message struct {

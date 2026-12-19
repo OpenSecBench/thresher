@@ -50,6 +50,7 @@ type ModuleCustomTool struct {
 type ModuleAgent struct {
 	MaxTurns          int    `yaml:"max_turns,omitempty" json:"max_turns,omitempty"`
 	ContextManagement string `yaml:"context_management,omitempty" json:"context_management,omitempty"`
+	MaxContextTokens  int    `yaml:"max_context_tokens,omitempty" json:"max_context_tokens,omitempty"`
 }
 
 type ModuleBudget struct {
