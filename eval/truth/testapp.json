@@ -1,0 +1,96 @@
+{
+  "target": "testapp",
+  "version": "1.0",
+  "findings": [
+    {
+      "rule_id": "command-injection",
+      "severity": "critical",
+      "title": "OS command injection via unsanitized query param",
+      "file": "handlers/admin.go",
+      "start_line": 20,
+      "end_line": 27,
+      "description": "User-controlled cmd param passed directly to sh -c",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "command-injection",
+      "severity": "high",
+      "title": "Argument injection in mysqldump table parameter",
+      "file": "handlers/admin.go",
+      "start_line": 29,
+      "end_line": 33,
+      "description": "User-controlled table param passed as argument to exec.Command; can inject flags",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "sql-injection",
+      "severity": "high",
+      "title": "SQL injection in audit log insert",
+      "file": "handlers/admin.go",
+      "start_line": 38,
+      "end_line": 38,
+      "description": "User-controlled table param interpolated into SQL via Sprintf",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "hardcoded-secret",
+      "severity": "high",
+      "title": "Hardcoded admin password in source",
+      "file": "handlers/admin.go",
+      "start_line": 10,
+      "end_line": 10,
+      "description": "Admin password embedded as string literal",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "sql-injection",
+      "severity": "critical",
+      "title": "SQL injection in user search query",
+      "file": "handlers/user.go",
+      "start_line": 17,
+      "end_line": 21,
+      "description": "User-controlled name param interpolated directly into SQL via Sprintf",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "xss",
+      "severity": "high",
+      "title": "Reflected XSS in profile page",
+      "file": "handlers/user.go",
+      "start_line": 32,
+      "end_line": 35,
+      "description": "User-controlled bio param written into HTML response without escaping",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "hardcoded-secret",
+      "severity": "high",
+      "title": "Hardcoded database password in config",
+      "file": "config/config.go",
+      "start_line": 12,
+      "end_line": 12,
+      "description": "Plaintext database credentials in source code",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "hardcoded-secret",
+      "severity": "high",
+      "title": "Hardcoded API key in config",
+      "file": "config/config.go",
+      "start_line": 14,
+      "end_line": 14,
+      "description": "API key sk-proj-... in source code",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "missing-auth",
+      "severity": "high",
+      "title": "Admin endpoints exposed without authentication",
+      "file": "main.go",
+      "start_line": 22,
+      "end_line": 23,
+      "description": "Admin exec and backup routes registered with no auth middleware",
+      "crosses_trust_boundary": true
+    }
+  ]
+}

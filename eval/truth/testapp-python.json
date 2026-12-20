@@ -1,0 +1,46 @@
+{
+  "target": "testapp-python",
+  "version": "1.0",
+  "findings": [
+    {
+      "rule_id": "ssrf",
+      "severity": "high",
+      "title": "Server-side request forgery via URL proxy",
+      "file": "app.py",
+      "start_line": 27,
+      "end_line": 34,
+      "description": "User-controlled url param passed directly to requests.get; can hit internal services and metadata endpoints",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "xxe",
+      "severity": "high",
+      "title": "XML external entity injection in XML parser",
+      "file": "app.py",
+      "start_line": 37,
+      "end_line": 42,
+      "description": "User-submitted XML parsed with lxml.etree.fromstring which resolves external entities by default",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "denial-of-service",
+      "severity": "medium",
+      "title": "Image decompression bomb via Pillow",
+      "file": "app.py",
+      "start_line": 45,
+      "end_line": 58,
+      "description": "User-uploaded image opened by Pillow without size limits; decompression bomb can exhaust memory",
+      "crosses_trust_boundary": true
+    },
+    {
+      "rule_id": "insecure-config",
+      "severity": "medium",
+      "title": "Flask dev server bound to all interfaces",
+      "file": "app.py",
+      "start_line": 67,
+      "end_line": 67,
+      "description": "app.run with host=0.0.0.0 runs Werkzeug dev server on all interfaces",
+      "crosses_trust_boundary": true
+    }
+  ]
+}
