@@ -12,12 +12,18 @@ type Provider interface {
 }
 
 type ChatRequest struct {
-	System     string
-	Messages   []Message
-	Model      string
-	MaxTokens  int
-	Tools      []ToolDef
-	ToolChoice *ToolChoice
+	System         string
+	Messages       []Message
+	Model          string
+	MaxTokens      int
+	Tools          []ToolDef
+	ToolChoice     *ToolChoice
+	ResponseFormat *ResponseFormat
+}
+
+type ResponseFormat struct {
+	Type   string          // "json_schema"
+	Schema json.RawMessage // JSON Schema for the response
 }
 
 type ToolChoice struct {

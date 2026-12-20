@@ -87,14 +87,15 @@ func (c *Client) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatRespo
 }
 
 type apiRequest struct {
-	Model       string            `json:"model"`
-	MaxTokens   int               `json:"max_tokens,omitempty"`
-	Messages    []apiMessage      `json:"messages"`
-	Tools       []apiTool         `json:"tools,omitempty"`
-	ToolChoice  any               `json:"tool_choice,omitempty"`
-	Temperature *float64          `json:"temperature,omitempty"`
-	Seed        *int              `json:"seed,omitempty"`
-	TopP        *float64          `json:"top_p,omitempty"`
+	Model          string            `json:"model"`
+	MaxTokens      int               `json:"max_tokens,omitempty"`
+	Messages       []apiMessage      `json:"messages"`
+	Tools          []apiTool         `json:"tools,omitempty"`
+	ToolChoice     any               `json:"tool_choice,omitempty"`
+	Temperature    *float64          `json:"temperature,omitempty"`
+	Seed           *int              `json:"seed,omitempty"`
+	TopP           *float64          `json:"top_p,omitempty"`
+	ResponseFormat any               `json:"response_format,omitempty"`
 }
 
 type apiMessage struct {
@@ -196,6 +197,17 @@ func (c *Client) buildRequest(req *llm.ChatRequest) apiRequest {
 			}
 		case "auto":
 			r.ToolChoice = "auto"
+		}
+	}
+
+	if req.ResponseFormat != nil && req.ResponseFormat.Type == "json_schema" {
+		r.ResponseFormat = map[string]any{
+			"type": "json_schema",
+			"json_schema": map[string]any{
+				"name":   "report_findings",
+				"strict": false,
+				"schema": json.RawMessage(req.ResponseFormat.Schema),
+			},
 		}
 	}
 

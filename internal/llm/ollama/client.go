@@ -161,6 +161,10 @@ func (c *Client) buildRequest(req *llm.ChatRequest) apiRequest {
 		r.Options = opts
 	}
 
+	if req.ResponseFormat != nil && req.ResponseFormat.Type == "json_schema" {
+		r.Format = "json"
+	}
+
 	if req.System != "" {
 		r.Messages = append(r.Messages, apiMessage{
 			Role:    "system",

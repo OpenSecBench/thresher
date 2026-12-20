@@ -119,6 +119,8 @@ func (r *LLMRunner) Run(ctx context.Context, spec core.ModuleSpec, target core.T
 	var result *core.ModuleResult
 	if len(agentTools) > 0 {
 		result, err = r.runAgentMode(ctx, provider, spec, systemPrompt, userMsg, allTools, agentTools, target, chunk, opts)
+	} else if spec.OutputFormat == "json" {
+		result, err = r.runJSONMode(ctx, provider, spec, systemPrompt, userMsg, target, chunk, opts)
 	} else {
 		result, err = r.runSimpleMode(ctx, provider, spec, systemPrompt, userMsg, allTools, target, chunk, opts)
 	}
@@ -178,6 +180,72 @@ func (r *LLMRunner) runSimpleMode(ctx context.Context, provider llm.Provider, sp
 			result.Error += "; "
 		}
 		result.Error += fmt.Sprintf("%d tool-call format error(s)", formatErrors)
+	}
+
+	return result, nil
+}
+
+func (r *LLMRunner) runJSONMode(ctx context.Context, provider llm.Provider, spec core.ModuleSpec, systemPrompt, userMsg string, target core.Target, chunk *core.Chunk, opts *RunOpts) (*core.ModuleResult, error) {
+	r.log().Info("llm json mode", "module", spec.Name, "provider", spec.Provider)
+
+	timeoutCtx, cancel := context.WithTimeout(ctx, spec.Timeout)
+	defer cancel()
+
+	jsonInstruction := "\n\nRespond with a JSON object matching this schema:\n" +
+		`{"findings": [{"rule_id": "...", "severity": "...", "title": "...", "file": "...", "start_line": 0, "end_line": 0, "description": "...", "confidence": "..."}]}` +
+		"\nIf you find no issues, respond with {\"findings\": []}."
+
+	req := &llm.ChatRequest{
+		System:    systemPrompt,
+		Messages:  []llm.Message{llm.NewTextMessage(llm.RoleUser, userMsg+jsonInstruction)},
+		MaxTokens: maxOutputTokens(spec),
+		ResponseFormat: &llm.ResponseFormat{
+			Type:   "json_schema",
+			Schema: llm.ReportFindingsSchema,
+		},
+	}
+
+	resp, err := provider.Chat(timeoutCtx, req)
+	if err != nil {
+		return &core.ModuleResult{
+			ModuleName: spec.Name,
+			Status:     core.StatusError,
+			Error:      fmt.Sprintf("llm chat: %v", err),
+			Usage:      tokenUsageToUsage(resp, spec.Provider),
+		}, nil
+	}
+
+	text := resp.Text()
+	var findings []core.Finding
+	var parseErr error
+	if text != "" {
+		findings, parseErr = llm.ExtractFindings(json.RawMessage(text))
+	}
+
+	status := core.StatusSuccess
+	if resp.StopReason == llm.StopMaxTokens {
+		status = core.StatusFailure
+	}
+
+	r.applyFindingMetadata(findings, spec, target, chunk, opts)
+
+	result := &core.ModuleResult{
+		ModuleName: spec.Name,
+		Status:     status,
+		Usage:      tokenUsageToUsage(resp, spec.Provider),
+		Findings:   findings,
+	}
+	if resp.StopReason == llm.StopMaxTokens {
+		result.Error = "output truncated at max_tokens"
+	}
+	if parseErr != nil {
+		if result.Error != "" {
+			result.Error += "; "
+		}
+		result.Error += fmt.Sprintf("json parse error: %v", parseErr)
+		if len(findings) == 0 {
+			result.Status = core.StatusFailure
+		}
 	}
 
 	return result, nil
