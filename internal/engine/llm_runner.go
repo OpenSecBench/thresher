@@ -128,8 +128,64 @@ func (r *LLMRunner) Run(ctx context.Context, spec core.ModuleSpec, target core.T
 		return nil, err
 	}
 
+	if spec.Rescan != nil && spec.Rescan.Mode == "coverage" && code != "" && result.Status == core.StatusSuccess {
+		rescanResult := r.maybeRescan(ctx, provider, spec, systemPrompt, code, result, allTools, target, chunk, opts)
+		if rescanResult != nil {
+			result.Findings = append(result.Findings, rescanResult.Findings...)
+			result.Usage.InputTokens += rescanResult.Usage.InputTokens
+			result.Usage.OutputTokens += rescanResult.Usage.OutputTokens
+			result.Usage.TotalTokens = result.Usage.InputTokens + result.Usage.OutputTokens
+			if rescanResult.Log != "" {
+				result.Log += "; " + rescanResult.Log
+			}
+		}
+	}
+
 	result.Duration = time.Since(start)
 	return result, nil
+}
+
+func (r *LLMRunner) maybeRescan(ctx context.Context, provider llm.Provider, spec core.ModuleSpec, systemPrompt, code string, firstPass *core.ModuleResult, toolDefs []llm.ToolDef, target core.Target, chunk *core.Chunk, opts *RunOpts) *core.ModuleResult {
+	codeFiles := countCodeLines(code)
+	cov := computeLineCoverage(codeFiles, firstPass.Findings)
+
+	threshold := spec.Rescan.MinUncovered
+	if threshold <= 0 {
+		threshold = 0.3
+	}
+
+	if cov.UncoveredRatio < threshold {
+		r.log().Info("rescan skipped: coverage sufficient",
+			"module", spec.Name,
+			"uncovered_ratio", fmt.Sprintf("%.2f", cov.UncoveredRatio),
+			"threshold", fmt.Sprintf("%.2f", threshold))
+		return nil
+	}
+
+	r.log().Info("running coverage-guided rescan",
+		"module", spec.Name,
+		"uncovered_ratio", fmt.Sprintf("%.2f", cov.UncoveredRatio),
+		"threshold", fmt.Sprintf("%.2f", threshold),
+		"total_lines", cov.TotalLines,
+		"covered_lines", cov.CoveredLines)
+
+	rescanInstruction := buildRescanPrompt(cov, firstPass.Findings)
+	userMsg := rescanInstruction + "\n\nAnalyze the following source code:\n\n" + code
+
+	var result *core.ModuleResult
+	var err error
+	if spec.OutputFormat == "json" {
+		result, err = r.runJSONMode(ctx, provider, spec, systemPrompt, userMsg, target, chunk, opts)
+	} else {
+		result, err = r.runSimpleMode(ctx, provider, spec, systemPrompt, userMsg, toolDefs, target, chunk, opts)
+	}
+	if err != nil {
+		r.log().Warn("rescan failed", "module", spec.Name, "error", err)
+		return nil
+	}
+
+	result.Log = fmt.Sprintf("rescan: uncovered=%.0f%% findings=%d", cov.UncoveredRatio*100, len(result.Findings))
+	return result
 }
 
 func (r *LLMRunner) runSimpleMode(ctx context.Context, provider llm.Provider, spec core.ModuleSpec, systemPrompt, userMsg string, toolDefs []llm.ToolDef, target core.Target, chunk *core.Chunk, opts *RunOpts) (*core.ModuleResult, error) {

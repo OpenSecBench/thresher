@@ -21,6 +21,12 @@ type ModuleSpec struct {
 	Labels      map[string]string `yaml:"labels,omitempty" json:"labels,omitempty"`
 	Cache        *bool             `yaml:"cache,omitempty" json:"cache,omitempty"`
 	OutputFormat string            `yaml:"output_format,omitempty" json:"output_format,omitempty"`
+	Rescan       *ModuleRescan     `yaml:"rescan,omitempty" json:"rescan,omitempty"`
+}
+
+type ModuleRescan struct {
+	Mode         string  `yaml:"mode,omitempty" json:"mode,omitempty"`
+	MinUncovered float64 `yaml:"min_uncovered,omitempty" json:"min_uncovered,omitempty"`
 }
 
 func (s *ModuleSpec) IsLLM() bool {
