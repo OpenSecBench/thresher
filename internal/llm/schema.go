@@ -17,7 +17,41 @@ var ReportFindingsSchema = json.RawMessage(`{
 				"properties": {
 					"rule_id": {
 						"type": "string",
-						"description": "Category identifier like sql-injection, auth-bypass, xss"
+						"enum": [
+							"sql-injection",
+							"xss",
+							"command-injection",
+							"path-traversal",
+							"ssrf",
+							"xxe",
+							"deserialization",
+							"auth-bypass",
+							"broken-access-control",
+							"idor",
+							"csrf",
+							"open-redirect",
+							"header-injection",
+							"log-injection",
+							"template-injection",
+							"code-injection",
+							"ldap-injection",
+							"xpath-injection",
+							"hardcoded-secret",
+							"weak-crypto",
+							"insecure-random",
+							"missing-encryption",
+							"sensitive-data-exposure",
+							"insecure-deserialization",
+							"race-condition",
+							"resource-leak",
+							"denial-of-service",
+							"privilege-escalation",
+							"insecure-config",
+							"missing-auth",
+							"missing-validation",
+							"other"
+						],
+						"description": "Security vulnerability category. Use the most specific value that fits. Use 'other' only when no listed category applies."
 					},
 					"severity": {
 						"type": "string",
