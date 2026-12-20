@@ -138,3 +138,109 @@ func TestDetectTargetDirectory(t *testing.T) {
 		t.Fatalf("expected empty ref for plain dir, got %s", target.Ref)
 	}
 }
+
+func TestParseDiffLineRanges(t *testing.T) {
+	diff := `diff --git a/handlers/auth.go b/handlers/auth.go
+index abc1234..def5678 100644
+--- a/handlers/auth.go
++++ b/handlers/auth.go
+@@ -10,0 +11,3 @@ func Login() {
++	// new code
++	validate()
++	return
+@@ -25,2 +29,2 @@ func Logout() {
+-	old1
+-	old2
++	new1
++	new2
+diff --git a/main.go b/main.go
+index 1111111..2222222 100644
+--- a/main.go
++++ b/main.go
+@@ -5,1 +5,1 @@ package main
+-var old = 1
++var new = 2
+`
+
+	result := parseDiffLineRanges(diff)
+
+	if len(result) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(result))
+	}
+
+	auth := result["handlers/auth.go"]
+	if len(auth) != 2 {
+		t.Fatalf("expected 2 hunks in auth.go, got %d", len(auth))
+	}
+	if auth[0].Start != 11 || auth[0].Count != 3 {
+		t.Errorf("hunk 0: got start=%d count=%d, want start=11 count=3", auth[0].Start, auth[0].Count)
+	}
+	if auth[1].Start != 29 || auth[1].Count != 2 {
+		t.Errorf("hunk 1: got start=%d count=%d, want start=29 count=2", auth[1].Start, auth[1].Count)
+	}
+
+	main := result["main.go"]
+	if len(main) != 1 {
+		t.Fatalf("expected 1 hunk in main.go, got %d", len(main))
+	}
+	if main[0].Start != 5 || main[0].Count != 1 {
+		t.Errorf("main.go hunk: got start=%d count=%d, want start=5 count=1", main[0].Start, main[0].Count)
+	}
+}
+
+func TestParseDiffDeletionHunk(t *testing.T) {
+	diff := `diff --git a/file.go b/file.go
+--- a/file.go
++++ b/file.go
+@@ -10,3 +10,0 @@ func Foo() {
+-	line1
+-	line2
+-	line3
+`
+	result := parseDiffLineRanges(diff)
+	hunks := result["file.go"]
+	if len(hunks) != 1 {
+		t.Fatalf("expected 1 hunk, got %d", len(hunks))
+	}
+	// A deletion hunk has count=0 on the + side
+	if hunks[0].Start != 10 || hunks[0].Count != 0 {
+		t.Errorf("got start=%d count=%d, want start=10 count=0", hunks[0].Start, hunks[0].Count)
+	}
+}
+
+func TestDiffLineRangesIntegration(t *testing.T) {
+	repo := initTestRepo(t)
+	os.WriteFile(filepath.Join(repo, "file.go"), []byte("line1\nline2\nline3\nline4\nline5\n"), 0644)
+	run(t, repo, "git", "add", ".")
+	run(t, repo, "git", "commit", "-m", "v1")
+	baseRef, _ := ResolveRef(repo)
+
+	os.WriteFile(filepath.Join(repo, "file.go"), []byte("line1\nchanged\nline3\nline4\nline5\n"), 0644)
+	run(t, repo, "git", "add", ".")
+	run(t, repo, "git", "commit", "-m", "v2")
+
+	ranges, err := DiffLineRanges(repo, baseRef)
+	if err != nil {
+		t.Fatalf("DiffLineRanges: %v", err)
+	}
+	if len(ranges) != 1 {
+		t.Fatalf("expected 1 file, got %d", len(ranges))
+	}
+	hunks := ranges["file.go"]
+	if len(hunks) != 1 {
+		t.Fatalf("expected 1 hunk, got %d", len(hunks))
+	}
+	if hunks[0].Start != 2 || hunks[0].Count != 1 {
+		t.Errorf("got start=%d count=%d, want start=2 count=1", hunks[0].Start, hunks[0].Count)
+	}
+}
+
+func TestDiffLineRangesEmptyBaseRef(t *testing.T) {
+	ranges, err := DiffLineRanges("/tmp", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ranges != nil {
+		t.Fatalf("expected nil for empty base ref, got %v", ranges)
+	}
+}

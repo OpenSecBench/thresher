@@ -75,7 +75,7 @@ func newFindingsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&severity, "severity", "", "filter by severity (critical, high, medium, low, info)")
 	cmd.Flags().StringVar(&module, "module", "", "filter by source module")
-	cmd.Flags().StringVar(&status, "status", "open", "filter by status (open, fixed, absent, suppressed, all)")
+	cmd.Flags().StringVar(&status, "status", "open", "filter by status (open, fixed, not_reproduced, absent, suppressed, dismissed, all)")
 	cmd.Flags().StringVarP(&formatStr, "format", "f", "text", "output format (text, json, csv, sarif)")
 	cmd.Flags().StringArrayVar(&labelFlags, "label", nil, "filter by label (key=value), repeatable")
 	cmd.Flags().StringArrayVar(&tagFlags, "tag", nil, "filter by tag, repeatable")

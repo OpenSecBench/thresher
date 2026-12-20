@@ -214,7 +214,7 @@ func (e *Engine) runModuleWithInputs(ctx context.Context, moduleName string, inp
 
 	if e.Store != nil {
 		if combined.Status == core.StatusSuccess {
-			e.reconcileFindings(ctx, target, moduleName, spec.Scope == "chunk", chunks, &combined)
+			e.reconcileFindings(ctx, target, moduleName, spec.Scope == "chunk", spec.IsLLM(), chunks, &combined)
 		}
 		if len(combined.Findings) > 0 {
 			if digest, err := e.storeFindingsDigest(ctx, target, moduleName, combined.Findings); err == nil {
@@ -655,7 +655,7 @@ func (e *Engine) loadPreviousChunkState(ctx context.Context, target core.Target,
 	return nil
 }
 
-func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, moduleName string, chunkScoped bool, chunks []core.Chunk, combined *core.ModuleResult) {
+func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, moduleName string, chunkScoped, isLLM bool, chunks []core.Chunk, combined *core.ModuleResult) {
 	currentChunks := make(map[string]bool, len(chunks))
 	for _, ch := range chunks {
 		currentChunks[ch.Name] = true
@@ -666,10 +666,22 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 		currentFindingIDs[f.ID] = true
 	}
 
+	// For LLM modules, compute diff line ranges to gate the fixed transition.
+	var diffRanges map[string][]git.LineRange
+	if isLLM {
+		baseRef := ""
+		if e.RunContext != nil {
+			baseRef = e.RunContext.BaseRef
+		}
+		if ranges, err := git.DiffLineRanges(target.Path, baseRef); err == nil {
+			diffRanges = ranges
+		}
+	}
+
 	stored, _ := e.Store.ListFindings(ctx, core.FindingQuery{Source: moduleName, Target: target.Name})
 	now := time.Now()
 	for _, f := range stored {
-		if f.Status != core.FindingOpen && f.Status != core.FindingAbsent {
+		if f.Status != core.FindingOpen && f.Status != core.FindingAbsent && f.Status != core.FindingNotReproduced {
 			continue
 		}
 		gone := false
@@ -689,12 +701,20 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 			}
 		}
 		if gone {
-			f.Status = core.FindingFixed
+			status := core.FindingFixed
+			eventKind := core.EventFindingFixed
+
+			if isLLM && !diffOverlapsFinding(diffRanges, f) {
+				status = core.FindingNotReproduced
+				eventKind = core.EventFindingNotReproduced
+			}
+
+			f.Status = status
 			f.LastSeen = now
 			e.Store.WriteFinding(ctx, f)
 			e.fireHook(ctx, core.Event{
-				ID:        eventID(target.Name, "finding.fixed"),
-				Kind:      core.EventFindingFixed,
+				ID:        eventID(target.Name, string(eventKind)),
+				Kind:      eventKind,
 				Target:    target.Name,
 				Ref:       target.Ref,
 				Module:    moduleName,
@@ -708,6 +728,41 @@ func (e *Engine) reconcileFindings(ctx context.Context, target core.Target, modu
 			}, f.Labels)
 		}
 	}
+}
+
+// diffOverlapsFinding checks whether any changed line range overlaps
+// the finding's [start_line, end_line] span.
+func diffOverlapsFinding(diffRanges map[string][]git.LineRange, f core.Finding) bool {
+	if diffRanges == nil {
+		return false
+	}
+	if f.Location == nil || f.Location.File == "" {
+		return false
+	}
+	ranges, ok := diffRanges[f.Location.File]
+	if !ok {
+		return false
+	}
+	start := f.Location.StartLine
+	end := f.Location.EndLine
+	if end <= 0 {
+		end = start
+	}
+	if start <= 0 {
+		return false
+	}
+	for _, r := range ranges {
+		rEnd := r.Start + r.Count - 1
+		if r.Count == 0 {
+			// A deletion hunk (count=0) means lines were removed at this position.
+			// Treat it as touching the line at Start.
+			rEnd = r.Start
+		}
+		if start <= rEnd && end >= r.Start {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) carryForwardChunkResults(ctx context.Context, target core.Target, moduleName, chunkName string, prev core.ChunkState) *core.ModuleResult {

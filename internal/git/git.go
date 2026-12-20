@@ -1,6 +1,7 @@
 package git
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -104,6 +105,66 @@ func DetectTarget(path string) core.Target {
 	}
 
 	return t
+}
+
+// LineRange represents a range of changed lines in a file.
+type LineRange struct {
+	Start int
+	Count int
+}
+
+// DiffLineRanges returns the changed line ranges per file between baseRef and HEAD.
+// Each map key is a file path relative to the repo root.
+func DiffLineRanges(path, baseRef string) (map[string][]LineRange, error) {
+	if baseRef == "" {
+		return nil, nil
+	}
+	out, err := runGit(path, "diff", "-U0", baseRef, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	return parseDiffLineRanges(out), nil
+}
+
+func parseDiffLineRanges(diff string) map[string][]LineRange {
+	result := make(map[string][]LineRange)
+	var currentFile string
+	for _, line := range strings.Split(diff, "\n") {
+		if strings.HasPrefix(line, "+++ b/") {
+			currentFile = line[6:]
+		} else if strings.HasPrefix(line, "@@ ") {
+			if currentFile == "" {
+				continue
+			}
+			lr := parseHunkHeader(line)
+			if lr.Start > 0 {
+				result[currentFile] = append(result[currentFile], lr)
+			}
+		}
+	}
+	return result
+}
+
+func parseHunkHeader(line string) LineRange {
+	// Format: @@ -old,count +new,count @@
+	plusIdx := strings.Index(line, "+")
+	if plusIdx < 0 {
+		return LineRange{}
+	}
+	rest := line[plusIdx+1:]
+	spaceIdx := strings.Index(rest, " ")
+	if spaceIdx < 0 {
+		return LineRange{}
+	}
+	spec := rest[:spaceIdx]
+	parts := strings.SplitN(spec, ",", 2)
+	start := 0
+	count := 1
+	fmt.Sscanf(parts[0], "%d", &start)
+	if len(parts) == 2 {
+		fmt.Sscanf(parts[1], "%d", &count)
+	}
+	return LineRange{Start: start, Count: count}
 }
 
 func runGit(path string, args ...string) (string, error) {

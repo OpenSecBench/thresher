@@ -17,11 +17,12 @@ type FindingStatus string
 // Well-known statuses. The engine uses open and absent for reconciliation.
 // Modules and users may use any string value as a status.
 const (
-	FindingOpen       FindingStatus = "open"
-	FindingFixed      FindingStatus = "fixed"
-	FindingAbsent     FindingStatus = "absent"
-	FindingSuppressed FindingStatus = "suppressed"
-	FindingDismissed  FindingStatus = "dismissed"
+	FindingOpen            FindingStatus = "open"
+	FindingFixed           FindingStatus = "fixed"
+	FindingAbsent          FindingStatus = "absent"
+	FindingNotReproduced   FindingStatus = "not_reproduced"
+	FindingSuppressed      FindingStatus = "suppressed"
+	FindingDismissed       FindingStatus = "dismissed"
 )
 
 type RelationKind string
