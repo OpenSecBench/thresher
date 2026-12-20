@@ -20,10 +20,13 @@ const (
 )
 
 type Client struct {
-	apiKey     string
-	model      string
-	endpoint   string
-	httpClient *http.Client
+	apiKey      string
+	model       string
+	endpoint    string
+	temperature *float64
+	seed        *int
+	topP        *float64
+	httpClient  *http.Client
 }
 
 func New(cfg llm.ProviderConfig, apiKey string) (*Client, error) {
@@ -32,9 +35,12 @@ func New(cfg llm.ProviderConfig, apiKey string) (*Client, error) {
 		endpoint = defaultEndpoint
 	}
 	return &Client{
-		apiKey:   apiKey,
-		model:    cfg.Model,
-		endpoint: endpoint,
+		apiKey:      apiKey,
+		model:       cfg.Model,
+		endpoint:    endpoint,
+		temperature: cfg.Temperature,
+		seed:        cfg.Seed,
+		topP:        cfg.TopP,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Minute,
 		},
@@ -81,11 +87,14 @@ func (c *Client) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatRespo
 }
 
 type apiRequest struct {
-	Model      string            `json:"model"`
-	MaxTokens  int               `json:"max_tokens,omitempty"`
-	Messages   []apiMessage      `json:"messages"`
-	Tools      []apiTool         `json:"tools,omitempty"`
-	ToolChoice any               `json:"tool_choice,omitempty"`
+	Model       string            `json:"model"`
+	MaxTokens   int               `json:"max_tokens,omitempty"`
+	Messages    []apiMessage      `json:"messages"`
+	Tools       []apiTool         `json:"tools,omitempty"`
+	ToolChoice  any               `json:"tool_choice,omitempty"`
+	Temperature *float64          `json:"temperature,omitempty"`
+	Seed        *int              `json:"seed,omitempty"`
+	TopP        *float64          `json:"top_p,omitempty"`
 }
 
 type apiMessage struct {
@@ -147,8 +156,11 @@ type apiErrorBody struct {
 
 func (c *Client) buildRequest(req *llm.ChatRequest) apiRequest {
 	r := apiRequest{
-		Model:     c.model,
-		MaxTokens: defaultMaxTokens,
+		Model:       c.model,
+		MaxTokens:   defaultMaxTokens,
+		Temperature: c.temperature,
+		Seed:        c.seed,
+		TopP:        c.topP,
 	}
 
 	if req.MaxTokens > 0 {

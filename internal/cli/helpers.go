@@ -100,13 +100,16 @@ func newEngine(cfg *config.Config) (*engine.Engine, error) {
 		providerConfigs := make(map[string]llm.ProviderConfig, len(cfg.Providers))
 		for name, p := range cfg.Providers {
 			providerConfigs[name] = llm.ProviderConfig{
-				Type:       p.Type,
-				Model:      p.Model,
-				APIKeyEnv:  p.APIKeyEnv,
-				Endpoint:   p.Endpoint,
-				Region:     p.Region,
-				AWSProfile: p.AWSProfile,
-				AllowLocal: p.AllowLocal,
+				Type:        p.Type,
+				Model:       p.Model,
+				APIKeyEnv:   p.APIKeyEnv,
+				Endpoint:    p.Endpoint,
+				Region:      p.Region,
+				AWSProfile:  p.AWSProfile,
+				AllowLocal:  p.AllowLocal,
+				Temperature: p.Temperature,
+				Seed:        p.Seed,
+				TopP:        p.TopP,
 			}
 		}
 		if err := registry.LoadConfigs(providerConfigs); err != nil {

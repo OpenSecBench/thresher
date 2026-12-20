@@ -24,11 +24,13 @@ const (
 )
 
 type Client struct {
-	model      string
-	region     string
-	endpoint   string
-	awsCfg     aws.Config
-	httpClient *http.Client
+	model       string
+	region      string
+	endpoint    string
+	temperature *float64
+	topP        *float64
+	awsCfg      aws.Config
+	httpClient  *http.Client
 }
 
 func New(cfg llm.ProviderConfig, _ string) (*Client, error) {
@@ -57,10 +59,12 @@ func New(cfg llm.ProviderConfig, _ string) (*Client, error) {
 	}
 
 	return &Client{
-		model:    cfg.Model,
-		region:   region,
-		endpoint: endpoint,
-		awsCfg:   awsCfg,
+		model:       cfg.Model,
+		region:      region,
+		endpoint:    endpoint,
+		temperature: cfg.Temperature,
+		topP:        cfg.TopP,
+		awsCfg:      awsCfg,
 		httpClient: &http.Client{
 			Timeout: 5 * time.Minute,
 		},
@@ -136,6 +140,8 @@ type apiRequest struct {
 	System           []systemBlock `json:"system,omitempty"`
 	Messages         []apiMessage  `json:"messages"`
 	Tools            []apiTool     `json:"tools,omitempty"`
+	Temperature      *float64      `json:"temperature,omitempty"`
+	TopP             *float64      `json:"top_p,omitempty"`
 }
 
 type systemBlock struct {
@@ -188,6 +194,8 @@ func (c *Client) buildRequest(req *llm.ChatRequest) apiRequest {
 	r := apiRequest{
 		AnthropicVersion: apiVersion,
 		MaxTokens:        defaultMaxTokens,
+		Temperature:      c.temperature,
+		TopP:             c.topP,
 	}
 
 	if req.MaxTokens > 0 {

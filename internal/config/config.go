@@ -45,13 +45,16 @@ type KBConfig struct {
 }
 
 type ProviderSpec struct {
-	Type       string `yaml:"type" json:"type"`
-	Model      string `yaml:"model" json:"model"`
-	APIKeyEnv  string `yaml:"api_key_env,omitempty" json:"api_key_env,omitempty"`
-	Endpoint   string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
-	Region     string `yaml:"region,omitempty" json:"region,omitempty"`
-	AWSProfile string `yaml:"aws_profile,omitempty" json:"aws_profile,omitempty"`
-	AllowLocal bool   `yaml:"allow_local,omitempty" json:"allow_local,omitempty"`
+	Type        string   `yaml:"type" json:"type"`
+	Model       string   `yaml:"model" json:"model"`
+	APIKeyEnv   string   `yaml:"api_key_env,omitempty" json:"api_key_env,omitempty"`
+	Endpoint    string   `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Region      string   `yaml:"region,omitempty" json:"region,omitempty"`
+	AWSProfile  string   `yaml:"aws_profile,omitempty" json:"aws_profile,omitempty"`
+	AllowLocal  bool     `yaml:"allow_local,omitempty" json:"allow_local,omitempty"`
+	Temperature *float64 `yaml:"temperature,omitempty" json:"temperature,omitempty"`
+	Seed        *int     `yaml:"seed,omitempty" json:"seed,omitempty"`
+	TopP        *float64 `yaml:"top_p,omitempty" json:"top_p,omitempty"`
 }
 
 type TargetConfig struct {

@@ -16,9 +16,12 @@ import (
 const defaultEndpoint = "http://localhost:11434"
 
 type Client struct {
-	model      string
-	endpoint   string
-	httpClient *http.Client
+	model       string
+	endpoint    string
+	temperature *float64
+	seed        *int
+	topP        *float64
+	httpClient  *http.Client
 }
 
 func New(cfg llm.ProviderConfig, _ string) (*Client, error) {
@@ -27,8 +30,11 @@ func New(cfg llm.ProviderConfig, _ string) (*Client, error) {
 		endpoint = defaultEndpoint
 	}
 	return &Client{
-		model:    cfg.Model,
-		endpoint: endpoint,
+		model:       cfg.Model,
+		endpoint:    endpoint,
+		temperature: cfg.Temperature,
+		seed:        cfg.Seed,
+		topP:        cfg.TopP,
 		httpClient: &http.Client{
 			Timeout: 10 * time.Minute,
 		},
@@ -88,11 +94,12 @@ func (c *Client) doChat(ctx context.Context, body apiRequest) (*llm.ChatResponse
 }
 
 type apiRequest struct {
-	Model    string       `json:"model"`
-	Messages []apiMessage `json:"messages"`
-	Tools    []apiTool    `json:"tools,omitempty"`
-	Stream   bool         `json:"stream"`
-	Format   string       `json:"format,omitempty"`
+	Model    string         `json:"model"`
+	Messages []apiMessage   `json:"messages"`
+	Tools    []apiTool      `json:"tools,omitempty"`
+	Stream   bool           `json:"stream"`
+	Format   string         `json:"format,omitempty"`
+	Options  map[string]any `json:"options,omitempty"`
 }
 
 type apiMessage struct {
@@ -138,6 +145,20 @@ func (c *Client) buildRequest(req *llm.ChatRequest) apiRequest {
 	r := apiRequest{
 		Model:  c.model,
 		Stream: false,
+	}
+
+	opts := map[string]any{}
+	if c.temperature != nil {
+		opts["temperature"] = *c.temperature
+	}
+	if c.seed != nil {
+		opts["seed"] = *c.seed
+	}
+	if c.topP != nil {
+		opts["top_p"] = *c.topP
+	}
+	if len(opts) > 0 {
+		r.Options = opts
 	}
 
 	if req.System != "" {
