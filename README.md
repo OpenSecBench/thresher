@@ -118,6 +118,41 @@ providers:
 
 Provider types: `anthropic`, `openai` (also covers openai-compatible APIs via `endpoint`), `ollama`, `bedrock`.
 
+**Provider options:**
+
+| Field | Description |
+|-------|-------------|
+| `type` | Provider type: `anthropic`, `openai`, `ollama`, `bedrock` |
+| `model` | Model name (required) |
+| `api_key_env` | Env var name containing the API key (required for anthropic/openai) |
+| `endpoint` | Custom API endpoint URL. Use for openai-compatible servers (llama-server, vLLM) |
+| `allow_local` | Set `true` to allow `endpoint` to target localhost/private IPs (auto-set for ollama) |
+| `region` | AWS region (bedrock only) |
+| `aws_profile` | AWS profile name (bedrock only) |
+| `temperature` | Sampling temperature (0 = deterministic). Pointer — omit to use provider default |
+| `seed` | Random seed for reproducible output (openai, ollama only) |
+| `top_p` | Nucleus sampling parameter |
+
+**Reproducible runs:** Set `temperature: 0` and `seed: 0` for near-deterministic output (~90% content-identical across runs). Cross-session non-determinism with local models is typically from the inference server's KV cache, not thresher.
+
+```yaml
+providers:
+  deterministic:
+    type: openai
+    model: gpt-4o
+    api_key_env: OPENAI_API_KEY
+    temperature: 0
+    seed: 0
+
+  local-llama:
+    type: openai
+    model: qwen3-32b
+    endpoint: http://localhost:8080/v1
+    allow_local: true
+    temperature: 0
+    seed: 0
+```
+
 ### Native LLM Modules
 
 Native `type: llm` modules let thresher own the full LLM experience — provider, prompt, tools, agent loop, caching, and budget.
@@ -157,7 +192,57 @@ modules:
       max_cost_usd: 20.00
 ```
 
+**JSON output mode** — for providers that support JSON schema output but not tool calls (Ollama, local models via llama-server):
+
+```yaml
+modules:
+  - name: local-review
+    type: llm
+    provider: local-llama
+    scope: chunk
+    output_format: json
+    prompt:
+      system: "Review this code for security issues."
+    budget:
+      max_output_tokens: 4096
+```
+
 Built-in tools are read-only and scoped to the target directory. Custom exec-based tools can be added via `tools.custom`.
+
+**Agent configuration:**
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| `max_turns` | Maximum tool-call rounds before forced report | 10 |
+| `context_management` | `truncate` or `summarize` | `truncate` |
+| `max_context_tokens` | Drop oldest messages when context exceeds this | (unlimited) |
+
+**Local model recommendations:**
+
+Use **simple mode** (no tools) for local models. Benchmarking across 6 models (4B–35B) showed agent mode scores below single-shot for every local model tested — local models use all turns on tool calls and rarely produce findings.
+
+```yaml
+providers:
+  local:
+    type: openai
+    model: qwen3-32b
+    endpoint: http://localhost:8080/v1
+    allow_local: true
+    temperature: 0
+    seed: 0
+
+modules:
+  - name: local-review
+    type: llm
+    provider: local
+    scope: chunk
+    output_format: json
+    prompt:
+      system_file: prompts/security-review.md
+      focus: [injection, auth-bypass, xss]
+    budget:
+      max_output_tokens: 4096
+```
 
 Prompts support Go `text/template` with access to target, chunk, upstream findings, tags, and run context. Use `system_file` to keep prompts in separate files — templates can include other `.md` files from the same directory tree with `{{template "core/preamble.md"}}`. Both system and user messages are configurable:
 
@@ -297,6 +382,36 @@ Two layers:
 
 - **Coarse-grained**: For target-scoped modules. Skips the entire module if no tracked files changed since last run.
 - **Per-chunk**: For chunk-scoped modules. Content-hash per chunk — only re-runs chunks whose files changed. Findings and artifacts from unchanged chunks are carried forward.
+
+### Scope + Cache Matrix
+
+| `scope` | `cache` | Behavior | Use case |
+|---------|---------|----------|----------|
+| `chunk` | `true` (default) | Only re-analyze changed chunks | LLM security review — token savings |
+| `chunk` | `false` | Re-analyze all chunks every run | LLM review when you want fresh analysis |
+| `target` | `true` (default) | Skip module if no files changed | SAST tools (semgrep, gosec) |
+| `target` | `false` | Always re-run on full target | SCA, secrets detection, tools with external state |
+
+The default for all modules is `scope: chunk` with `cache: true`. Override per module:
+
+```yaml
+modules:
+  - name: semgrep
+    command: modules/semgrep.sh
+    scope: target         # runs on whole repo, not per chunk
+    cache: true           # skip if no files changed
+
+  - name: trivy
+    command: modules/trivy.sh
+    scope: target
+    cache: false          # always re-run (dependency DB updates externally)
+
+  - name: llm-review
+    type: llm
+    provider: claude
+    scope: chunk          # per-chunk analysis
+    # cache: true is the default — unchanged chunks carry forward
+```
 
 Use `--force` to bypass all caching.
 
